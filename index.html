@@ -1,0 +1,2736 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Warehouse Operations & Activity Schedule</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono for tabular metrics -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Google Identity Services (OAuth 2.0 in browser without backend) -->
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <!-- Microsoft Authentication Library (MSAL Browser v2 for OneDrive OAuth 2.0) -->
+    <script src="https://alcdn.msauth.net/browser/2.38.3/js/msal-browser.min.js" async defer></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        slate: {
+                            850: '#172033',
+                            950: '#0a0f1c'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom Scrollbars for high-density logistics dashboard */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        .tabular-nums {
+            font-variant-numeric: tabular-nums;
+        }
+        /* Subtle grid background for timeline */
+        .timeline-grid-lines {
+            background-size: 100% 64px;
+            background-image: linear-gradient(to bottom, #e2e8f0 1px, transparent 1px);
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-900 font-sans antialiased selection:bg-blue-600 selection:text-white overflow-x-hidden">
+
+    <!-- Main Application Shell -->
+    <div class="min-h-screen flex flex-col">
+
+        <!-- Top Navigation & Operational Header -->
+        <header class="bg-slate-900 text-white border-b border-slate-800 sticky top-0 z-30 shadow-sm">
+            <div class="max-w-[1600px] mx-auto px-4 sm:px-6 py-3.5">
+                <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                    
+                    <!-- Left: Brand & Facility Selector -->
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center shadow-inner shadow-blue-400/30 shrink-0">
+                                <i data-lucide="warehouse" class="w-5 h-5 text-white"></i>
+                            </div>
+                            <div>
+                                <div class="flex items-center gap-2.5 flex-wrap">
+                                    <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">Warehouse Operations & Activity Schedule</h1>
+                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                                        Live Ops
+                                    </span>
+                                </div>
+                                <div class="flex items-center gap-2 mt-0.5 text-xs text-slate-400">
+                                    <span>Facility:</span>
+                                    <select id="facilitySelector" class="bg-slate-800 text-slate-200 border border-slate-700 rounded-md px-2 py-0.5 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer">
+                                        <option value="North Hub #04">North Hub #04 (Primary Fulfillment)</option>
+                                        <option value="South Cold-Chain #02">South Cold-Chain #02</option>
+                                        <option value="West Cross-Dock #09">West Cross-Dock #09</option>
+                                    </select>
+                                    <span class="hidden sm:inline text-slate-600">•</span>
+                                    <span class="hidden sm:inline font-mono text-slate-400" id="liveClock">07:10 IST</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Mobile Primary Action -->
+                        <button onclick="openCreateModal()" class="lg:hidden inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white text-xs font-semibold px-3 py-2 rounded-lg shadow-sm transition">
+                            <i data-lucide="plus" class="w-4 h-4"></i>
+                            <span>Schedule</span>
+                        </button>
+                    </div>
+
+                    <!-- Right: Date Controls, View Switcher & Primary CTA -->
+                    <div class="flex flex-wrap items-center justify-between sm:justify-end gap-3">
+                        
+                        <!-- Date Navigation -->
+                        <div class="flex items-center bg-slate-800/90 border border-slate-700/80 rounded-xl p-1">
+                            <button id="todayBtn" onclick="goToToday()" class="px-3 py-1.5 text-xs font-semibold text-slate-200 hover:text-white hover:bg-slate-700 rounded-lg transition">
+                                Today
+                            </button>
+                            <div class="h-4 w-px bg-slate-700 mx-1"></div>
+                            <button id="prevBtn" onclick="navigateDate(-1)" aria-label="Previous period" class="p-1.5 text-slate-300 hover:text-white hover:bg-slate-700 rounded-lg transition">
+                                <i data-lucide="chevron-left" class="w-4 h-4"></i>
+                            </button>
+                            <span id="currentDateLabel" class="px-3 text-xs sm:text-sm font-semibold text-white min-w-[155px] sm:min-w-[190px] text-center tabular-nums">
+                                December 1, 2026
+                            </span>
+                            <button id="nextBtn" onclick="navigateDate(1)" aria-label="Next period" class="p-1.5 text-slate-300 hover:text-white hover:bg-slate-700 rounded-lg transition">
+                                <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+
+                        <!-- View Switcher Tabs -->
+                        <div class="inline-flex bg-slate-800/90 border border-slate-700/80 rounded-xl p-1" role="tablist">
+                            <button onclick="switchView('day')" id="tab-day" class="view-tab px-3.5 py-1.5 text-xs font-semibold rounded-lg transition">
+                                Day
+                            </button>
+                            <button onclick="switchView('week')" id="tab-week" class="view-tab px-3.5 py-1.5 text-xs font-semibold rounded-lg transition">
+                                Week
+                            </button>
+                            <button onclick="switchView('month')" id="tab-month" class="view-tab px-3.5 py-1.5 text-xs font-semibold rounded-lg transition">
+                                Month
+                            </button>
+                        </div>
+
+                        <!-- Cloud Drive Connector Button (Google Drive / OneDrive) -->
+                        <button onclick="openDriveConnectModal()" class="inline-flex items-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold px-3.5 py-2.5 rounded-xl transition cursor-pointer" title="Configure Google Drive / OneDrive Cloud Storage">
+                            <span id="driveProviderDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+                            <i data-lucide="cloud" class="w-4 h-4 text-sky-400"></i>
+                            <span id="driveProviderLabel" class="hidden sm:inline">Cloud Drive</span>
+                        </button>
+
+                        <!-- Cloud File Store Inspector Button -->
+                        <button onclick="openFileStoreDrawer()" class="inline-flex items-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold px-3.5 py-2.5 rounded-xl transition cursor-pointer" title="Inspect Timestamped JSON Files in Drive">
+                            <i data-lucide="folder-git-2" class="w-4 h-4 text-amber-400"></i>
+                            <span class="hidden sm:inline">Drive Files</span>
+                            <span id="backendFileCountBadge" class="font-mono text-[11px] bg-slate-950 text-amber-300 px-1.5 py-0.5 rounded-md border border-slate-700">0</span>
+                        </button>
+
+                        <!-- Desktop Primary Action Button -->
+                        <button onclick="openCreateModal()" class="hidden lg:inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-sm shadow-blue-950/50 transition cursor-pointer">
+                            <i data-lucide="plus" class="w-4 h-4"></i>
+                            <span>Schedule Activity</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Workspace Container -->
+        <div class="max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-5 flex-1 flex flex-col lg:flex-row gap-5">
+
+            <!-- Left Sidebar: Filters, Dock Selector & Quick Status Legend -->
+            <aside class="w-full lg:w-72 shrink-0 flex flex-col gap-4">
+                
+                <!-- Dock / Zone Filter Card -->
+                <div class="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-sm">
+                    <div class="flex items-center justify-between mb-2.5">
+                        <label for="dockFilter" class="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                            <i data-lucide="map-pin" class="w-3.5 h-3.5 text-slate-400"></i>
+                            Dock / Zone Filter
+                        </label>
+                        <button onclick="resetFilters()" class="text-[11px] font-medium text-blue-600 hover:text-blue-700 hover:underline">Reset</button>
+                    </div>
+                    <select id="dockFilter" onchange="renderAll()" class="w-full bg-slate-50 border border-slate-200 text-slate-800 text-sm font-medium rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition cursor-pointer">
+                        <option value="ALL">All Docks & Zones</option>
+                        <option value="Dock A1">Dock A1 (North Bay)</option>
+                        <option value="Dock A2">Dock A2 (North Bay)</option>
+                        <option value="Dock B1">Dock B1 (Express South)</option>
+                        <option value="Cold Storage">Cold Storage (Temp -18°C)</option>
+                        <option value="Zone C">Zone C (High-Bay Rack)</option>
+                    </select>
+                </div>
+
+                    <!-- Activity Type Filters Card -->
+                <div class="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-sm">
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                            <i data-lucide="filter" class="w-3.5 h-3.5 text-slate-400"></i>
+                            Event Types (JSON `type`)
+                        </h2>
+                        <span id="activeFilterCount" class="text-[11px] font-mono font-semibold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md">5/5</span>
+                    </div>
+                    <div class="space-y-2" id="typeFilterList">
+                        <!-- Rendered via JS for tight state sync -->
+                    </div>
+                </div>
+
+                <!-- JSON Attribute Filter Engine Card -->
+                <div class="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-sm space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                            <i data-lucide="braces" class="w-3.5 h-3.5 text-blue-600"></i>
+                            JSON Attribute Filter
+                        </h2>
+                        <span id="jsonAttrActiveBadge" class="hidden text-[10px] font-mono font-semibold bg-blue-50 text-blue-700 border border-blue-200 px-1.5 py-0.5 rounded">Active</span>
+                    </div>
+
+                    <!-- Status Attribute -->
+                    <div>
+                        <label for="attrStatusFilter" class="block text-[11px] font-semibold text-slate-600 mb-1">status</label>
+                        <select id="attrStatusFilter" onchange="renderAll()" class="w-full bg-slate-50 border border-slate-200 text-slate-800 text-xs font-medium rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 cursor-pointer">
+                            <option value="ALL">All Statuses</option>
+                            <option value="Scheduled">Scheduled</option>
+                            <option value="In Progress">In Progress</option>
+                            <option value="Completed">Completed</option>
+                            <option value="Delayed">Delayed</option>
+                        </select>
+                    </div>
+
+                    <!-- Carrier & Min Pallets Attributes -->
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label for="attrCarrierFilter" class="block text-[11px] font-semibold text-slate-600 mb-1">carrier</label>
+                            <input type="text" id="attrCarrierFilter" oninput="renderAll()" placeholder="e.g. Maersk" class="w-full bg-slate-50 border border-slate-200 text-slate-800 text-xs rounded-xl px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500">
+                        </div>
+                        <div>
+                            <label for="attrMinPalletsFilter" class="block text-[11px] font-semibold text-slate-600 mb-1">min pallets</label>
+                            <input type="number" id="attrMinPalletsFilter" min="0" oninput="renderAll()" placeholder="0" class="w-full bg-slate-50 border border-slate-200 text-slate-800 text-xs font-mono rounded-xl px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500">
+                        </div>
+                    </div>
+
+                    <!-- Custom JSON Key:Value Query -->
+                    <div>
+                        <label for="attrCustomQuery" class="block text-[11px] font-semibold text-slate-600 mb-1">Custom JSON Key : Value</label>
+                        <input type="text" id="attrCustomQuery" oninput="renderAll()" placeholder="e.g. sender:Kousik or invoice:true or stoneCount>=10" class="w-full bg-slate-900 text-emerald-300 placeholder-slate-500 border border-slate-700 text-xs font-mono rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500">
+                        <p class="text-[10px] text-slate-400 mt-1">Pushes <code class="font-mono text-slate-600">type/sender/invoice</code> to Google Drive <code class="font-mono text-slate-600">properties</code> &amp; filters <code class="font-mono text-slate-600">stoneCount/timestamp/id</code>.</p>
+                    </div>
+                </div>
+            </aside>
+
+            <!-- Right Main Area: KPI Summary Cards + Calendar Viewport -->
+            <main class="flex-1 flex flex-col gap-5 min-w-0">
+
+                <!-- Operational KPI Strip -->
+                <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+                    <!-- KPI 1: Inward Shipments -->
+                    <div class="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-sm flex items-start justify-between">
+                        <div>
+                            <p class="text-xs font-medium text-slate-500">Inward Shipments</p>
+                            <div class="flex items-baseline gap-2 mt-1">
+                                <span id="kpi-inbound" class="text-2xl font-bold text-slate-900 font-mono tabular-nums">0</span>
+                                <span id="kpi-inbound-pallets" class="text-xs font-medium text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded-md tabular-nums">0 plts</span>
+                            </div>
+                            <p class="text-[11px] text-slate-400 mt-1" id="kpi-period-sub1">Selected period</p>
+                        </div>
+                        <div class="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                            <i data-lucide="arrow-down-to-line" class="w-5 h-5"></i>
+                        </div>
+                    </div>
+
+                    <!-- KPI 2: Outbound Dispatches -->
+                    <div class="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-sm flex items-start justify-between">
+                        <div>
+                            <p class="text-xs font-medium text-slate-500">Outbound Dispatches</p>
+                            <div class="flex items-baseline gap-2 mt-1">
+                                <span id="kpi-outbound" class="text-2xl font-bold text-slate-900 font-mono tabular-nums">0</span>
+                                <span id="kpi-outbound-pallets" class="text-xs font-medium text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md tabular-nums">0 plts</span>
+                            </div>
+                            <p class="text-[11px] text-slate-400 mt-1" id="kpi-period-sub2">Selected period</p>
+                        </div>
+                        <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                            <i data-lucide="truck" class="w-5 h-5"></i>
+                        </div>
+                    </div>
+
+                    <!-- KPI 3: Dock Utilization % -->
+                    <div class="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-sm flex items-start justify-between">
+                        <div>
+                            <p class="text-xs font-medium text-slate-500">Dock Utilization</p>
+                            <div class="flex items-baseline gap-2 mt-1">
+                                <span id="kpi-utilization" class="text-2xl font-bold text-slate-900 font-mono tabular-nums">0%</span>
+                                <span id="kpi-util-badge" class="text-xs font-medium text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded-md">Optimal</span>
+                            </div>
+                            <div class="w-28 h-1.5 bg-slate-100 rounded-full mt-2 overflow-hidden">
+                                <div id="kpi-util-bar" class="h-full bg-blue-600 rounded-full transition-all duration-300" style="width: 0%"></div>
+                            </div>
+                        </div>
+                        <div class="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                            <i data-lucide="activity" class="w-5 h-5"></i>
+                        </div>
+                    </div>
+
+                    <!-- KPI 4: Active & Delayed Tasks -->
+                    <div class="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-sm flex items-start justify-between">
+                        <div>
+                            <p class="text-xs font-medium text-slate-500">Scheduled Tasks</p>
+                            <div class="flex items-baseline gap-2 mt-1">
+                                <span id="kpi-total" class="text-2xl font-bold text-slate-900 font-mono tabular-nums">0</span>
+                                <span id="kpi-delayed" class="text-xs font-medium text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded-md hidden tabular-nums">0 delayed</span>
+                            </div>
+                            <p class="text-[11px] text-slate-400 mt-1" id="kpi-completed-text">0 completed</p>
+                        </div>
+                        <div class="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
+                            <i data-lucide="clipboard-check" class="w-5 h-5"></i>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Calendar Viewport Card -->
+                <section class="bg-white rounded-2xl border border-slate-200/90 shadow-sm flex-1 flex flex-col overflow-hidden min-h-[620px]">
+                    
+                    <!-- Sub-toolbar inside Calendar Card -->
+                    <div class="px-4 sm:px-5 py-3 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <span id="viewBadgeTitle" class="text-xs font-bold uppercase tracking-wider text-slate-600">Day Dock Timeline</span>
+                            <span class="text-slate-300">|</span>
+                            <span id="visibleCountLabel" class="text-xs text-slate-500 font-medium">Showing 0 activities</span>
+                            <span id="driveQueryPill" class="inline-flex items-center gap-1.5 font-mono text-[11px] bg-sky-50 text-sky-800 border border-sky-200 px-2 py-0.5 rounded-md" title="Active Cloud Drive Date-Prefix Filter">
+                                <i data-lucide="filter" class="w-3 h-3 text-sky-600"></i>
+                                <span id="driveQueryText">Drive Filter: 2026-11-30 .. 2026-12-06</span>
+                            </span>
+                            <span id="attrFilterSummaryPill" class="hidden inline-flex items-center gap-1.5 font-mono text-[11px] bg-indigo-50 text-indigo-800 border border-indigo-200 px-2 py-0.5 rounded-md" title="Active Client-Side JSON Attribute Filters">
+                                <i data-lucide="braces" class="w-3 h-3 text-indigo-600"></i>
+                                <span id="attrFilterSummaryText">JSON Attrs: status=Delayed</span>
+                            </span>
+                        </div>
+                        <!-- Status Legend -->
+                        <div class="flex items-center gap-3 text-[11px] font-medium text-slate-600">
+                            <span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-slate-400"></span>Scheduled</span>
+                            <span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-blue-500"></span>In Progress</span>
+                            <span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>Completed</span>
+                            <span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-rose-500"></span>Delayed</span>
+                        </div>
+                    </div>
+
+                    <!-- Dynamic Calendar View Container -->
+                    <div id="calendarViewport" class="flex-1 overflow-auto relative">
+                        <!-- Day / Week / Month views render here -->
+                    </div>
+                </section>
+
+            </main>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- SLIDE-OVER DRAWER: Cloud Drive Timestamped File Inspector             -->
+    <!-- ===================================================================== -->
+    <div id="fileStoreBackdrop" onclick="closeFileStoreDrawer()" class="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px] z-40 hidden transition-opacity"></div>
+    <aside id="fileStoreDrawer" class="fixed top-0 right-0 h-full w-full max-w-2xl bg-slate-950 text-slate-100 shadow-2xl border-l border-slate-800 z-50 transform translate-x-full transition-transform duration-200 ease-out flex flex-col">
+        <!-- File Store Header -->
+        <div class="px-6 py-4 border-b border-slate-800 bg-slate-900 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-400 flex items-center justify-center">
+                    <i data-lucide="cloud" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h3 class="text-sm font-bold text-white">Cloud Drive Activity Files</h3>
+                        <span id="fsDrivePathBadge" class="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-800 text-sky-400 border border-slate-700">Google Drive /WMS-Activities/</span>
+                    </div>
+                    <p class="text-xs text-slate-400 mt-0.5">Server-side date-filtered fetch • 1 Activity = 1 Timestamp JSON File</p>
+                </div>
+            </div>
+            <button onclick="closeFileStoreDrawer()" class="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition">
+                <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+        </div>
+
+        <!-- Active Online Drive Date Filter Query Bar -->
+        <div class="px-6 py-2.5 border-b border-slate-800 bg-slate-950 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2 min-w-0">
+                <span class="font-mono text-[11px] text-sky-400 font-semibold shrink-0">CLOUD QUERY:</span>
+                <code id="fsActiveCloudQuery" class="font-mono text-[11px] text-slate-300 bg-slate-900 px-2 py-0.5 rounded border border-slate-800 truncate">name >= '2026-11-30T00-00-00Z.json' and name <= '2026-12-06T23-59-59Z.json'</code>
+            </div>
+            <button onclick="syncFromCloudDrive(true)" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold transition shrink-0">
+                <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+                Re-Query Drive
+            </button>
+        </div>
+
+        <!-- File Store Toolbar -->
+        <div class="px-6 py-2.5 border-b border-slate-800 bg-slate-900/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2 font-mono text-slate-400">
+                <span>INDEX:</span>
+                <span id="fsTotalFilesLabel" class="text-white font-semibold">0 files</span>
+                <span>•</span>
+                <span id="fsTotalBytesLabel" class="text-amber-300">0 KB</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <input type="text" id="fsSearchInput" oninput="renderFileStoreInspector()" placeholder="Filter timestamp filename..." class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-mono text-slate-200 placeholder-slate-500 focus:outline-none focus:border-blue-500">
+                <button onclick="exportAllFilesBundle()" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold transition">
+                    <i data-lucide="archive" class="w-3.5 h-3.5"></i>
+                    Export Manifest
+                </button>
+            </div>
+        </div>
+
+        <!-- Split File Tree & Raw JSON Payload Viewer -->
+        <div class="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
+            <!-- Left: Timestamp File List -->
+            <div id="fsFileList" class="w-full md:w-1/2 border-b md:border-b-0 md:border-r border-slate-800 overflow-y-auto p-3 space-y-1.5">
+                <!-- Rendered via JS -->
+            </div>
+
+            <!-- Right: Raw JSON File Preview -->
+            <div class="w-full md:w-1/2 flex flex-col bg-slate-900/40 min-h-[260px]">
+                <div class="px-4 py-2 border-b border-slate-800 flex items-center justify-between bg-slate-900/80">
+                    <span id="fsPreviewFilename" class="font-mono text-xs font-semibold text-amber-300 truncate">Select a file...</span>
+                    <div class="flex items-center gap-1.5">
+                        <button id="fsCopyBtn" onclick="copyPreviewJson()" class="px-2 py-1 text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 rounded border border-slate-700 transition">
+                            Copy JSON
+                        </button>
+                        <button id="fsDownloadBtn" onclick="downloadPreviewJson()" class="px-2 py-1 text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 rounded border border-slate-700 transition">
+                            Download
+                        </button>
+                    </div>
+                </div>
+                <pre id="fsJsonPayload" class="p-4 text-xs font-mono text-emerald-300 overflow-auto flex-1 leading-relaxed select-all">{}</pre>
+            </div>
+        </div>
+    </aside>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL: + Schedule New Warehouse Activity                              -->
+    <!-- ===================================================================== -->
+    <div id="createModalBackdrop" class="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px] z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div class="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center">
+                        <i data-lucide="calendar-plus" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-900">Schedule Warehouse Activity</h3>
+                        <p class="text-xs text-slate-500">Assign dock bay, time window, and pallet load</p>
+                    </div>
+                </div>
+                <button onclick="closeCreateModal()" class="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form id="createActivityForm" onsubmit="handleCreateActivity(event)" class="p-6 space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Activity Title *</label>
+                    <input type="text" id="formTitle" required placeholder="e.g., Maersk Container Unload - Electronics" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500">
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Event Type (`type`) *</label>
+                        <select id="formType" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500">
+                            <option value="Inward">Inward</option>
+                            <option value="Outward">Outward</option>
+                            <option value="Asset Out">Asset Out</option>
+                            <option value="Photos">Photos</option>
+                            <option value="Skip">Skip</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Dock / Zone *</label>
+                        <select id="formDock" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500">
+                            <option value="Dock A1">Dock A1</option>
+                            <option value="Dock A2">Dock A2</option>
+                            <option value="Dock B1">Dock B1</option>
+                            <option value="Cold Storage">Cold Storage</option>
+                            <option value="Zone C">Zone C</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Date *</label>
+                        <input type="date" id="formDate" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Start Time *</label>
+                        <input type="time" id="formStartTime" value="09:00" min="06:00" max="21:00" step="1" required oninput="updateModalFilenamePreview()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">End Time *</label>
+                        <input type="time" id="formEndTime" value="11:00" min="07:00" max="22:00" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500">
+                    </div>
+                </div>
+
+                <!-- Live Backend Timestamp Filename Preview -->
+                <div class="bg-slate-900 text-slate-200 rounded-xl px-3.5 py-2.5 border border-slate-800 flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <i data-lucide="file-code-2" class="w-4 h-4 text-amber-400 shrink-0"></i>
+                        <span class="text-[11px] text-slate-400 shrink-0">Cloud Drive File:</span>
+                        <span id="modalFilenamePreview" class="font-mono text-xs font-semibold text-amber-300 truncate">message-1792478709999.json</span>
+                    </div>
+                    <span class="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-800 text-sky-400 border border-slate-700 shrink-0">Auto-Message-ID</span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Carrier / Assigned Team</label>
+                        <input type="text" id="formCarrier" placeholder="e.g., DHL Freight / Shift B" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Pallet Count</label>
+                        <input type="number" id="formPallets" min="0" max="500" value="24" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Operational Notes</label>
+                    <textarea id="formNotes" rows="2" placeholder="Special handling instructions, seal numbers, forklift requirements..." class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"></textarea>
+                </div>
+
+                <div id="formErrorMsg" class="hidden text-xs font-medium text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"></div>
+
+                <div class="pt-2 flex items-center justify-end gap-2.5 border-t border-slate-100">
+                    <button type="button" onclick="closeCreateModal()" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition">
+                        Cancel
+                    </button>
+                    <button type="submit" class="px-5 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white rounded-xl shadow-sm transition">
+                        Add to Schedule
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL: Google Drive / OneDrive Serverless Storage & Date-Filter Setup -->
+    <!-- ===================================================================== -->
+    <div id="driveModalBackdrop" class="fixed inset-0 bg-slate-950/60 backdrop-blur-[1px] z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl overflow-hidden">
+            <div class="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-sky-600 text-white flex items-center justify-center">
+                        <i data-lucide="cloud-cog" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-900">Serverless Cloud Drive Storage (No Backend Required)</h3>
+                        <p class="text-xs text-slate-500">Connect Google Drive or OneDrive & filter timestamped JSON files at the cloud API</p>
+                    </div>
+                </div>
+                <button onclick="closeDriveConnectModal()" class="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form onsubmit="saveDriveSettings(event)" class="p-6 space-y-4">
+                <!-- Provider Segmented Selector -->
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Cloud Storage Provider</label>
+                    <div class="grid grid-cols-3 gap-2">
+                        <label class="cursor-pointer">
+                            <input type="radio" name="driveProvider" value="demo" class="peer sr-only" checked onchange="toggleDriveFields()">
+                            <div class="p-2.5 rounded-xl border border-slate-200 peer-checked:border-blue-600 peer-checked:bg-blue-50/70 text-center transition">
+                                <span class="block text-xs font-bold text-slate-800">Local Sandbox</span>
+                                <span class="block text-[10px] text-slate-500 mt-0.5">Simulated Drive</span>
+                            </div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="driveProvider" value="gdrive" class="peer sr-only" onchange="toggleDriveFields()">
+                            <div class="p-2.5 rounded-xl border border-slate-200 peer-checked:border-blue-600 peer-checked:bg-blue-50/70 text-center transition">
+                                <span class="block text-xs font-bold text-slate-800">Google Drive</span>
+                                <span class="block text-[10px] text-slate-500 mt-0.5">Drive REST v3</span>
+                            </div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="driveProvider" value="onedrive" class="peer sr-only" onchange="toggleDriveFields()">
+                            <div class="p-2.5 rounded-xl border border-slate-200 peer-checked:border-blue-600 peer-checked:bg-blue-50/70 text-center transition">
+                                <span class="block text-xs font-bold text-slate-800">OneDrive</span>
+                                <span class="block text-[10px] text-slate-500 mt-0.5">MS Graph v1.0</span>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Live Credentials Fields (shown for Google Drive / OneDrive) -->
+                <div id="liveCloudCredentialsBox" class="space-y-3 hidden">
+                    <!-- 1-Tap Mobile OAuth Sign-In Box -->
+                    <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <div>
+                                <span class="text-xs font-bold text-slate-800 block">1-Tap Mobile OAuth 2.0 Sign-In</span>
+                                <span id="oauthSessionStatus" class="text-[11px] text-slate-500">Not signed in</span>
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                <button type="button" onclick="triggerCloudOAuthLogin()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-sm transition">
+                                    <i data-lucide="log-in" class="w-3.5 h-3.5"></i>
+                                    <span id="oauthSignInBtnText">Sign in with Google</span>
+                                </button>
+                                <button type="button" onclick="copyShareableMobileLink()" title="Copy shareable mobile link with Folder ID & OAuth Client ID" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-semibold transition">
+                                    <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
+                                    Share Link
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div>
+                                <label id="driveClientIdLabel" class="block text-[11px] font-semibold text-slate-600 mb-1">Google OAuth Client ID *</label>
+                                <input type="text" id="driveClientId" placeholder="123456789-abc.apps.googleusercontent.com" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-mono bg-white focus:outline-none focus:border-blue-500">
+                            </div>
+                            <div>
+                                <label id="driveFolderLabel" class="block text-[11px] font-semibold text-slate-600 mb-1">Shared Google Drive Folder ID *</label>
+                                <input type="text" id="driveFolderId" placeholder="e.g. 1A2B3C4D5E6F7G8H9I" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-mono bg-white focus:outline-none focus:border-blue-500">
+                            </div>
+                        </div>
+
+                        <details class="text-[11px] text-slate-500">
+                            <summary class="cursor-pointer font-medium hover:text-slate-700">Advanced: Paste manual OAuth Bearer token</summary>
+                            <input type="password" id="driveAccessToken" placeholder="ya29.a0AfH6SM..." class="mt-1.5 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-mono bg-white">
+                        </details>
+                    </div>
+                </div>
+
+                <!-- Online Cloud Date Range Filter Engine -->
+                <div class="bg-slate-900 text-slate-200 rounded-xl p-3.5 border border-slate-800 space-y-2">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-sky-400">Online Drive Date &amp; Message-ID Filter Engine</span>
+                        <select id="driveDateFilterMode" onchange="updateDriveQueryPreview()" class="bg-slate-800 text-slate-200 border border-slate-700 rounded-md px-2 py-0.5 text-[11px] font-mono">
+                            <option value="view_range">Sync Active View Dates (Day/Week/Month)</option>
+                            <option value="custom_range">Custom Online Date Range</option>
+                            <option value="all_dates">All Message Files (message-*.json)</option>
+                        </select>
+                    </div>
+
+                    <div id="customDriveDateInputs" class="hidden grid-cols-2 gap-2 pt-1">
+                        <div>
+                            <label class="block text-[10px] text-slate-400 mb-0.5">From Date (Event Timestamp)</label>
+                            <input type="date" id="driveCustomStart" value="2026-12-01" onchange="updateDriveQueryPreview()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-mono text-white">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] text-slate-400 mb-0.5">To Date (Event Timestamp)</label>
+                            <input type="date" id="driveCustomEnd" value="2026-12-07" onchange="updateDriveQueryPreview()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-mono text-white">
+                        </div>
+                    </div>
+
+                    <div class="pt-1">
+                        <span class="block text-[10px] text-slate-400 mb-1">Generated Cloud API Filter Query (pushed to Drive server):</span>
+                        <pre id="driveApiQueryPreview" class="text-[11px] font-mono text-emerald-300 bg-slate-950 p-2 rounded-lg border border-slate-800 overflow-x-auto whitespace-pre-wrap"></pre>
+                    </div>
+                </div>
+
+                <div class="pt-2 flex items-center justify-end gap-2.5 border-t border-slate-100">
+                    <button type="button" onclick="closeDriveConnectModal()" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition">
+                        Cancel
+                    </button>
+                    <button type="submit" class="px-5 py-2 text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white rounded-xl shadow-sm transition">
+                        Apply & Sync Drive Files
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- SLIDE-OVER DRAWER: Activity Details & JSON File Actions               -->
+    <!-- ===================================================================== -->
+    <div id="detailDrawerBackdrop" onclick="closeDetailDrawer()" class="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px] z-40 hidden transition-opacity"></div>
+    <aside id="detailDrawer" class="fixed top-0 right-0 h-full w-full max-w-md bg-white shadow-2xl border-l border-slate-200 z-50 transform translate-x-full transition-transform duration-200 ease-out flex flex-col">
+        <div class="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+                <span id="drawerTypeBadge" class="text-xs font-semibold px-2.5 py-1 rounded-md border">Inbound</span>
+                <span id="drawerRefId" class="font-mono text-xs text-slate-600 truncate">2026-12-01T06-30-00Z.json</span>
+            </div>
+            <button onclick="closeDetailDrawer()" class="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-lg transition">
+                <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+        </div>
+        <div id="drawerContent" class="flex-1 overflow-y-auto p-5 space-y-4">
+            <!-- Populated dynamically via openDetailDrawer() -->
+        </div>
+        <div class="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+            <button onclick="deleteSelectedActivity()" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded-xl border border-rose-200 transition">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                Delete File
+            </button>
+            <button onclick="downloadSelectedActivityFile()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded-xl transition">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                Download .json
+            </button>
+        </div>
+    </aside>
+
+    <!-- ===================================================================== -->
+    <!-- TOAST NOTIFICATION (Replaces alert() cleanly)                         -->
+    <!-- ===================================================================== -->
+    <div id="toastNotification" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none">
+        <div class="bg-slate-900 text-white px-4 py-3 rounded-xl shadow-lg border border-slate-700 flex items-center gap-2.5 text-xs font-medium">
+            <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>
+            <span id="toastMessage">Activity updated</span>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- APPLICATION LOGIC & MOCK WAREHOUSE DATASET                            -->
+    <!-- ===================================================================== -->
+    <script>
+        // 1. CONFIGURATION & COLOR TOKENS (Strictly aligned to JSON `type` values)
+        const ACTIVITY_TYPES = {
+            'Inward': {
+                id: 'Inward',
+                label: 'Inward',
+                short: 'Inward',
+                dot: 'bg-blue-500',
+                border: 'border-l-blue-600',
+                bg: 'bg-blue-50/90 hover:bg-blue-100/80',
+                text: 'text-blue-950',
+                subtext: 'text-blue-700',
+                badge: 'bg-blue-100 text-blue-800 border-blue-200'
+            },
+            'Outward': {
+                id: 'Outward',
+                label: 'Outward',
+                short: 'Outward',
+                dot: 'bg-emerald-500',
+                border: 'border-l-emerald-600',
+                bg: 'bg-emerald-50/90 hover:bg-emerald-100/80',
+                text: 'text-emerald-950',
+                subtext: 'text-emerald-700',
+                badge: 'bg-emerald-100 text-emerald-800 border-emerald-200'
+            },
+            'Asset Out': {
+                id: 'Asset Out',
+                label: 'Asset Out',
+                short: 'Asset Out',
+                dot: 'bg-amber-500',
+                border: 'border-l-amber-500',
+                bg: 'bg-amber-50/90 hover:bg-amber-100/80',
+                text: 'text-amber-950',
+                subtext: 'text-amber-700',
+                badge: 'bg-amber-100 text-amber-800 border-amber-200'
+            },
+            'Photos': {
+                id: 'Photos',
+                label: 'Photos',
+                short: 'Photos',
+                dot: 'bg-purple-500',
+                border: 'border-l-purple-600',
+                bg: 'bg-purple-50/90 hover:bg-purple-100/80',
+                text: 'text-purple-950',
+                subtext: 'text-purple-700',
+                badge: 'bg-purple-100 text-purple-800 border-purple-200'
+            },
+            'Skip': {
+                id: 'Skip',
+                label: 'Skip',
+                short: 'Skip',
+                dot: 'bg-slate-500',
+                border: 'border-l-slate-500',
+                bg: 'bg-slate-100/90 hover:bg-slate-200/80',
+                text: 'text-slate-900',
+                subtext: 'text-slate-600',
+                badge: 'bg-slate-200 text-slate-800 border-slate-300'
+            }
+        };
+
+        const VALID_EVENT_TYPES = ['Inward', 'Outward', 'Asset Out', 'Photos', 'Skip'];
+
+        function canonicalizeEventType(rawVal) {
+            const cleaned = String(rawVal || '').trim().toLowerCase();
+            if (cleaned === 'inward' || cleaned === 'in ward' || cleaned === 'inbound') return 'Inward';
+            if (cleaned === 'outward' || cleaned === 'out ward' || cleaned === 'outbound') return 'Outward';
+            if (cleaned === 'asset out' || cleaned === 'asset_out' || cleaned === 'assetout') return 'Asset Out';
+            if (cleaned === 'photos' || cleaned === 'photo') return 'Photos';
+            if (cleaned === 'skip') return 'Skip';
+            return 'Inward';
+        }
+
+        const DOCKS = ['Dock A1', 'Dock A2', 'Dock B1', 'Cold Storage', 'Zone C'];
+
+        const STATUS_CONFIG = {
+            'Scheduled': { badge: 'bg-slate-100 text-slate-700 border-slate-200', dot: 'bg-slate-400' },
+            'In Progress': { badge: 'bg-blue-100 text-blue-800 border-blue-200', dot: 'bg-blue-500 animate-pulse' },
+            'Completed': { badge: 'bg-emerald-100 text-emerald-800 border-emerald-200', dot: 'bg-emerald-500' },
+            'Delayed': { badge: 'bg-rose-100 text-rose-800 border-rose-200', dot: 'bg-rose-500' }
+        };
+
+        // 2. APPLICATION STATE (Centered on Tuesday, December 1, 2026)
+        const TODAY_STR = '2026-12-01';
+        let state = {
+            currentDate: new Date(2026, 11, 1), // Dec 1, 2026
+            view: 'week', // 'day' | 'week' | 'month'
+            selectedTypes: new Set(VALID_EVENT_TYPES),
+            selectedDock: 'ALL',
+            attrFilters: {
+                status: 'ALL',
+                carrier: '',
+                minPallets: 0,
+                customQuery: ''
+            },
+            selectedFilename: null,
+            inspectedFilename: null,
+            driveConfig: {
+                provider: 'demo', // 'demo' | 'gdrive' | 'onedrive'
+                clientId: '',
+                accessToken: '',
+                tokenExpiresAt: 0,
+                userEmail: '',
+                folderId: '',
+                dateFilterMode: 'view_range', // 'view_range' | 'custom_range' | 'all_dates'
+                customStart: '2026-12-01',
+                customEnd: '2026-12-07'
+            }
+        };
+
+        // =========================================================================
+        // 3. WHATSAPP MESSAGE JSON NORMALIZER & SERVERLESS CLOUD DRIVE STORE
+        // =========================================================================
+        const virtualFileStore = new Map();
+        const cloudFileIdMap = new Map();
+
+        /**
+         * Extracts numeric ID from `msg_1792478703346` or `1792478703346`
+         * and returns filename `message-1792478703346.json`.
+         */
+        function buildMessageFilename(msgIdOrNumeric, existingFilesMap = virtualFileStore) {
+            const cleanedId = String(msgIdOrNumeric || '').replace(/^msg_/i, '').replace(/^message-/i, '').replace(/\.json$/i, '').trim() || String(Date.now());
+            let candidate = `message-${cleanedId}.json`;
+            let counter = 1;
+            while (existingFilesMap.has(candidate)) {
+                candidate = `message-${cleanedId}_${counter}.json`;
+                counter++;
+            }
+            return candidate;
+        }
+
+        /**
+         * Parses WhatsApp timestamp strings such as `"2026-10-20T06:44:34.11P.M"` or ISO timestamps
+         * into `{ date: 'YYYY-MM-DD', startTime: 'HH:MM', endTime: 'HH:MM' }`.
+         */
+        function parseWhatsAppTimestamp(tsStr, fallbackDate = TODAY_STR, fallbackStart = '09:00', fallbackEnd = '11:00') {
+            if (!tsStr || typeof tsStr !== 'string') {
+                return { date: fallbackDate, startTime: fallbackStart, endTime: fallbackEnd };
+            }
+            const isoDateMatch = tsStr.match(/^(\d{4}-\d{2}-\d{2})/);
+            const date = isoDateMatch ? isoDateMatch[1] : fallbackDate;
+
+            // Match HH:MM(:SS(.ms))? with optional A.M / P.M / AM / PM
+            const timeMatch = tsStr.match(/T(\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?\s*(A\.?M\.?|P\.?M\.?)?/i);
+            if (!timeMatch) {
+                return { date, startTime: fallbackStart, endTime: fallbackEnd };
+            }
+
+            let hours = parseInt(timeMatch[1], 10);
+            const mins = parseInt(timeMatch[2], 10);
+            const period = (timeMatch[4] || '').replace(/\./g, '').toUpperCase();
+
+            if (period === 'PM' && hours < 12) hours += 12;
+            if (period === 'AM' && hours === 12) hours = 0;
+
+            const clampedStartHour = Math.min(21, Math.max(6, hours));
+            const startTime = `${String(clampedStartHour).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+            const endHour = Math.min(22, clampedStartHour + 2);
+            const endTime = `${String(endHour).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+
+            return { date, startTime, endTime };
+        }
+
+        /**
+         * Maps raw WhatsApp JSON records (`type`: "Inward" | "Outward" | "Asset Out" | "Photos" | "Skip",
+         * `stoneCount`, `sender`, `message`, etc.) while preserving every original JSON field intact.
+         */
+        function normalizeMessageRecord(rawObj, fileName) {
+            const eventType = canonicalizeEventType(rawObj.type);
+
+            const parsedTs = parseWhatsAppTimestamp(
+                rawObj.timestamp,
+                rawObj.date || TODAY_STR,
+                rawObj.startTime || '09:00',
+                rawObj.endTime || '11:00'
+            );
+
+            const numericStoneCount = Number(rawObj.stoneCount);
+            const pallets = rawObj.pallets !== undefined
+                ? Number(rawObj.pallets) || 0
+                : (!Number.isNaN(numericStoneCount) && rawObj.stoneCount !== '' ? numericStoneCount : 0);
+
+            const firstLine = String(rawObj.message || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean)[0] || '';
+            const title = rawObj.title || firstLine || `${eventType} (${rawObj.sender || rawObj.id})`;
+
+            const derivedStatus = rawObj.status || (rawObj.invoice === true ? 'Completed' : (rawObj.invoice === false ? 'Scheduled' : 'In Progress'));
+
+            return {
+                ...rawObj,
+                fileName,
+                id: rawObj.id || `msg_${fileName.replace(/^message-/, '').replace(/\.json$/, '')}`,
+                refId: rawObj.reference || rawObj.id || fileName,
+                title,
+                type: eventType,
+                dock: rawObj.dock || (eventType === 'Outward' ? 'Dock B1' : 'Dock A1'),
+                date: rawObj.date || parsedTs.date,
+                startTime: rawObj.startTime || parsedTs.startTime,
+                endTime: rawObj.endTime || parsedTs.endTime,
+                carrier: rawObj.sender || rawObj.carrier || 'WhatsApp Group',
+                pallets,
+                status: derivedStatus,
+                notes: rawObj.notes || rawObj.message || ''
+            };
+        }
+
+        function getActiveCloudDateFilterBounds() {
+            const mode = state.driveConfig.dateFilterMode;
+            if (mode === 'all_dates') {
+                return { start: '0000-01-01', end: '9999-12-31', label: 'All message-*.json' };
+            }
+            if (mode === 'custom_range') {
+                return {
+                    start: state.driveConfig.customStart || TODAY_STR,
+                    end: state.driveConfig.customEnd || TODAY_STR,
+                    label: `${state.driveConfig.customStart} .. ${state.driveConfig.customEnd}`
+                };
+            }
+            const range = getPeriodDateRange();
+            return {
+                start: range.start,
+                end: range.end,
+                label: range.start === range.end ? range.start : `${range.start} .. ${range.end}`
+            };
+        }
+
+        /**
+         * Builds cloud query targeting `message-<id>.json` files and server-side JSON attributes/full-text.
+         * Because filenames are `message-<messageId>.json` rather than timestamp prefixes, date filtering
+         * is evaluated against the parsed `timestamp` attribute inside each JSON file while Drive queries
+         * `message-` + `.json` + `properties` + `fullText`.
+         */
+        function buildCloudDateFilterQuery(provider, bounds) {
+            if (provider === 'gdrive') {
+                const clauses = [
+                    `mimeType='application/json'`,
+                    `trashed=false`,
+                    `name contains 'message-'`,
+                    `name contains '.json'`
+                ];
+                if (state.driveConfig.folderId) {
+                    clauses.unshift(`'${state.driveConfig.folderId}' in parents`);
+                }
+
+                if (state.attrFilters.status && state.attrFilters.status !== 'ALL') {
+                    const safeStatus = state.attrFilters.status.replace(/'/g, "\\'");
+                    clauses.push(`properties has { key='status' and value='${safeStatus}' }`);
+                }
+                if (state.selectedDock && state.selectedDock !== 'ALL') {
+                    const safeDock = state.selectedDock.replace(/'/g, "\\'");
+                    clauses.push(`properties has { key='dock' and value='${safeDock}' }`);
+                }
+                if (state.selectedTypes.size === 1) {
+                    const onlyType = Array.from(state.selectedTypes)[0].replace(/'/g, "\\'");
+                    clauses.push(`properties has { key='type' and value='${onlyType}' }`);
+                }
+                if (state.attrFilters.carrier) {
+                    const safeSender = state.attrFilters.carrier.replace(/'/g, "\\'");
+                    clauses.push(`fullText contains '${safeSender}'`);
+                }
+                if (state.attrFilters.customQuery) {
+                    const firstToken = state.attrFilters.customQuery.split(',')[0].trim();
+                    const kvMatch = firstToken.match(/^[a-zA-Z0-9_.]+[:=](.+)$/);
+                    const searchTerm = (kvMatch ? kvMatch[1] : (!/[<>]/.test(firstToken) ? firstToken : '')).replace(/^['"]|['"]$/g, '').trim();
+                    if (searchTerm) {
+                        clauses.push(`fullText contains '${searchTerm.replace(/'/g, "\\'")}'`);
+                    }
+                }
+                if (state.driveConfig.dateFilterMode !== 'all_dates' && bounds.start) {
+                    clauses.push(`fullText contains '${bounds.start.slice(0, 7)}'`);
+                }
+
+                return clauses.join(' and ');
+            }
+
+            if (provider === 'onedrive') {
+                return `startswith(name,'message-') and endswith(name,'.json')`;
+            }
+
+            return `name LIKE 'message-*.json' [event.timestamp: ${bounds.start} .. ${bounds.end}]`;
+        }
+
+        const CloudDriveAPI = {
+            STORAGE_KEY: 'wms_cloud_drive_sandbox_v2',
+            CONFIG_KEY: 'wms_cloud_drive_config_v2',
+
+            init(seedRecords) {
+                try {
+                    const savedCfg = localStorage.getItem(this.CONFIG_KEY);
+                    if (savedCfg) {
+                        state.driveConfig = { ...state.driveConfig, ...JSON.parse(savedCfg) };
+                    }
+                } catch (e) {}
+
+                try {
+                    const params = new URLSearchParams(window.location.search);
+                    const urlProvider = params.get('provider');
+                    const urlFolderId = params.get('folderId');
+                    const urlClientId = params.get('clientId');
+                    const urlDate = params.get('date');
+
+                    if (urlProvider && ['demo', 'gdrive', 'onedrive'].includes(urlProvider)) {
+                        state.driveConfig.provider = urlProvider;
+                    }
+                    if (urlFolderId !== null) state.driveConfig.folderId = urlFolderId;
+                    if (urlClientId !== null) state.driveConfig.clientId = urlClientId;
+                    if (urlDate && /^\d{4}-\d{2}-\d{2}$/.test(urlDate)) {
+                        state.currentDate = parseISODate(urlDate);
+                    }
+                    if (urlProvider || urlFolderId || urlClientId) {
+                        this.saveConfig();
+                    }
+                } catch (e) {}
+
+                const saved = localStorage.getItem(this.STORAGE_KEY);
+                if (saved) {
+                    try {
+                        const parsed = JSON.parse(saved);
+                        const entries = Object.entries(parsed);
+                        const validSchema = entries.length > 0 && entries.every(([k, v]) => {
+                            if (!/^message-/.test(k)) return false;
+                            const doc = JSON.parse(v);
+                            return VALID_EVENT_TYPES.includes(doc.type);
+                        });
+                        if (validSchema) {
+                            entries.forEach(([filename, content]) => virtualFileStore.set(filename, content));
+                            return;
+                        }
+                    } catch (e) {}
+                }
+
+                virtualFileStore.clear();
+                seedRecords.forEach(rec => {
+                    const filename = buildMessageFilename(rec.id, virtualFileStore);
+                    const numericPart = filename.replace(/^message-/, '').replace(/\.json$/, '');
+                    const fileDocument = {
+                        id: rec.id || `msg_${numericPart}`,
+                        timestamp: rec.timestamp || `${rec.date}T09:00:00.00A.M`,
+                        sender: rec.sender || 'WhatsApp Operator',
+                        message: rec.message || rec.title || '',
+                        photos: Array.isArray(rec.photos) ? rec.photos : [],
+                        type: canonicalizeEventType(rec.type),
+                        invoice: rec.invoice !== undefined ? rec.invoice : false,
+                        stoneCount: rec.stoneCount !== undefined ? String(rec.stoneCount) : String(rec.pallets || 0),
+                        noWorkerGatePass: rec.noWorkerGatePass || '',
+                        authority: rec.authority || '',
+                        reference: rec.reference || '',
+                        workerCount: rec.workerCount || '',
+                        // Optional calendar metadata
+                        dock: rec.dock,
+                        date: rec.date,
+                        startTime: rec.startTime,
+                        endTime: rec.endTime,
+                        status: rec.status
+                    };
+                    virtualFileStore.set(filename, JSON.stringify(fileDocument, null, 2));
+                });
+                this._persistSandbox();
+            },
+
+            saveConfig() {
+                try {
+                    localStorage.setItem(this.CONFIG_KEY, JSON.stringify(state.driveConfig));
+                } catch (e) {}
+            },
+
+            async syncFilteredFilesFromCloud(notify = false) {
+                const { provider, accessToken, folderId } = state.driveConfig;
+                const bounds = getActiveCloudDateFilterBounds();
+
+                if (provider === 'demo' || !accessToken) {
+                    if (notify) showToast(`Synced ${virtualFileStore.size} message-*.json files (${bounds.label})`);
+                    return;
+                }
+
+                try {
+                    showToast(`Querying ${provider === 'gdrive' ? 'Google Drive' : 'OneDrive'} for message-*.json...`);
+
+                    if (provider === 'gdrive') {
+                        const q = encodeURIComponent(buildCloudDateFilterQuery('gdrive', bounds));
+                        const listRes = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&pageSize=200`, {
+                            headers: { Authorization: `Bearer ${accessToken}` }
+                        });
+                        if (!listRes.ok) throw new Error(`Google Drive HTTP ${listRes.status}`);
+                        const { files = [] } = await listRes.json();
+
+                        virtualFileStore.clear();
+                        cloudFileIdMap.clear();
+
+                        await Promise.all(files.map(async f => {
+                            const fileRes = await fetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`, {
+                                headers: { Authorization: `Bearer ${accessToken}` }
+                            });
+                            if (fileRes.ok) {
+                                const text = await fileRes.text();
+                                virtualFileStore.set(f.name, text);
+                                cloudFileIdMap.set(f.name, f.id);
+                            }
+                        }));
+                        if (notify) showToast(`Pulled ${files.length} message JSON files from Google Drive`);
+                    } else if (provider === 'onedrive') {
+                        const baseFolder = folderId
+                            ? `https://graph.microsoft.com/v1.0/me/drive/items/${folderId}/children`
+                            : `https://graph.microsoft.com/v1.0/me/drive/root:/WMS-Activities:/children`;
+                        const filterParam = encodeURIComponent(buildCloudDateFilterQuery('onedrive', bounds));
+                        const listRes = await fetch(`${baseFolder}?$filter=${filterParam}&$top=200`, {
+                            headers: { Authorization: `Bearer ${accessToken}` }
+                        });
+                        if (!listRes.ok) throw new Error(`OneDrive HTTP ${listRes.status}`);
+                        const { value = [] } = await listRes.json();
+
+                        virtualFileStore.clear();
+                        cloudFileIdMap.clear();
+
+                        await Promise.all(value.map(async item => {
+                            if (!item.name.endsWith('.json')) return;
+                            const dlUrl = item['@microsoft.graph.downloadUrl'] || `https://graph.microsoft.com/v1.0/me/drive/items/${item.id}/content`;
+                            const fileRes = await fetch(dlUrl, item['@microsoft.graph.downloadUrl'] ? {} : {
+                                headers: { Authorization: `Bearer ${accessToken}` }
+                            });
+                            if (fileRes.ok) {
+                                const text = await fileRes.text();
+                                virtualFileStore.set(item.name, text);
+                                cloudFileIdMap.set(item.name, item.id);
+                            }
+                        }));
+                        if (notify) showToast(`Pulled ${virtualFileStore.size} message JSON files from OneDrive`);
+                    }
+                } catch (err) {
+                    console.error('Cloud Drive Sync Error:', err);
+                    showToast(`Cloud Drive Error: ${err.message}`);
+                }
+            },
+
+            // Returns normalized activities filtered by the JSON `timestamp` date bounds
+            listActivities() {
+                const bounds = getActiveCloudDateFilterBounds();
+                const list = [];
+                for (const [filename, rawJson] of virtualFileStore.entries()) {
+                    try {
+                        const parsed = JSON.parse(rawJson);
+                        const norm = normalizeMessageRecord(parsed, filename);
+                        if (state.driveConfig.dateFilterMode !== 'all_dates') {
+                            if (norm.date < bounds.start || norm.date > bounds.end) continue;
+                        }
+                        list.push(norm);
+                    } catch (err) {
+                        console.error(`Failed parsing file ${filename}:`, err);
+                    }
+                }
+                return list.sort((a, b) => a.fileName.localeCompare(b.fileName));
+            },
+
+            readFile(filename) {
+                return virtualFileStore.get(filename) || null;
+            },
+
+            async writeActivityFile(payload) {
+                const msgNumericId = payload.numericId || String(Date.now());
+                const filename = buildMessageFilename(`msg_${msgNumericId}`, virtualFileStore);
+                const actualNumeric = filename.replace(/^message-/, '').replace(/\.json$/, '');
+                const canonicalType = canonicalizeEventType(payload.type);
+
+                const fileDocument = {
+                    id: `msg_${actualNumeric}`,
+                    timestamp: payload.timestamp || `${payload.date}T${payload.startTime}:00.00A.M`,
+                    sender: payload.sender || payload.carrier || 'WhatsApp Operator',
+                    message: payload.message || `${canonicalType}\r\n${payload.title}\r\n${payload.notes || ''}`.trim(),
+                    photos: Array.isArray(payload.photos) ? payload.photos : [],
+                    type: canonicalType,
+                    invoice: payload.invoice !== undefined ? Boolean(payload.invoice) : false,
+                    stoneCount: payload.stoneCount !== undefined ? String(payload.stoneCount) : String(payload.pallets || 0),
+                    noWorkerGatePass: payload.noWorkerGatePass || '',
+                    authority: payload.authority || '',
+                    reference: payload.reference || payload.refId || '',
+                    workerCount: payload.workerCount || '',
+                    dock: payload.dock,
+                    date: payload.date,
+                    startTime: payload.startTime,
+                    endTime: payload.endTime,
+                    status: payload.status || 'Scheduled'
+                };
+
+                const serialized = JSON.stringify(fileDocument, null, 2);
+                virtualFileStore.set(filename, serialized);
+                this._persistSandbox();
+
+                const { provider, accessToken, folderId } = state.driveConfig;
+                if (provider === 'gdrive' && accessToken) {
+                    const driveProperties = {
+                        status: String(fileDocument.status || 'Scheduled'),
+                        dock: String(fileDocument.dock || ''),
+                        type: String(fileDocument.type || 'Inward'),
+                        sender: String(fileDocument.sender || ''),
+                        invoice: String(Boolean(fileDocument.invoice))
+                    };
+                    const metadata = {
+                        name: filename,
+                        mimeType: 'application/json',
+                        properties: driveProperties,
+                        ...(folderId ? { parents: [folderId] } : {})
+                    };
+                    const form = new FormData();
+                    form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
+                    form.append('file', new Blob([serialized], { type: 'application/json' }));
+                    const res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
+                        method: 'POST',
+                        headers: { Authorization: `Bearer ${accessToken}` },
+                        body: form
+                    });
+                    if (res.ok) {
+                        const created = await res.json();
+                        cloudFileIdMap.set(filename, created.id);
+                    }
+                } else if (provider === 'onedrive' && accessToken) {
+                    const uploadUrl = folderId
+                        ? `https://graph.microsoft.com/v1.0/me/drive/items/${folderId}:/${filename}:/content`
+                        : `https://graph.microsoft.com/v1.0/me/drive/root:/WMS-Activities/${filename}:/content`;
+                    const res = await fetch(uploadUrl, {
+                        method: 'PUT',
+                        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+                        body: serialized
+                    });
+                    if (res.ok) {
+                        const created = await res.json();
+                        cloudFileIdMap.set(filename, created.id);
+                    }
+                }
+
+                return normalizeMessageRecord(fileDocument, filename);
+            },
+
+            async updateActivityFile(filename, patchData) {
+                const raw = virtualFileStore.get(filename);
+                if (!raw) return null;
+                const existing = JSON.parse(raw);
+                const updated = {
+                    ...existing,
+                    ...patchData,
+                    id: existing.id
+                };
+                const serialized = JSON.stringify(updated, null, 2);
+                virtualFileStore.set(filename, serialized);
+                this._persistSandbox();
+
+                const { provider, accessToken } = state.driveConfig;
+                const remoteId = cloudFileIdMap.get(filename);
+                if (provider === 'gdrive' && accessToken && remoteId) {
+                    const metadata = {
+                        properties: {
+                            status: String(updated.status || 'Scheduled'),
+                            dock: String(updated.dock || ''),
+                            type: String(canonicalizeEventType(updated.type)),
+                            sender: String(updated.sender || ''),
+                            invoice: String(Boolean(updated.invoice))
+                        }
+                    };
+                    const form = new FormData();
+                    form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
+                    form.append('file', new Blob([serialized], { type: 'application/json' }));
+                    await fetch(`https://www.googleapis.com/upload/drive/v3/files/${remoteId}?uploadType=multipart`, {
+                        method: 'PATCH',
+                        headers: { Authorization: `Bearer ${accessToken}` },
+                        body: form
+                    });
+                } else if (provider === 'onedrive' && accessToken && remoteId) {
+                    await fetch(`https://graph.microsoft.com/v1.0/me/drive/items/${remoteId}/content`, {
+                        method: 'PUT',
+                        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+                        body: serialized
+                    });
+                }
+
+                return normalizeMessageRecord(updated, filename);
+            },
+
+            async deleteActivityFile(filename) {
+                const deleted = virtualFileStore.delete(filename);
+                if (deleted) this._persistSandbox();
+
+                const { provider, accessToken } = state.driveConfig;
+                const remoteId = cloudFileIdMap.get(filename);
+                if (provider === 'gdrive' && accessToken && remoteId) {
+                    await fetch(`https://www.googleapis.com/drive/v3/files/${remoteId}`, {
+                        method: 'DELETE',
+                        headers: { Authorization: `Bearer ${accessToken}` }
+                    });
+                } else if (provider === 'onedrive' && accessToken && remoteId) {
+                    await fetch(`https://graph.microsoft.com/v1.0/me/drive/items/${remoteId}`, {
+                        method: 'DELETE',
+                        headers: { Authorization: `Bearer ${accessToken}` }
+                    });
+                }
+                cloudFileIdMap.delete(filename);
+                return deleted;
+            },
+
+            _persistSandbox() {
+                try {
+                    const obj = Object.fromEntries(virtualFileStore.entries());
+                    localStorage.setItem(this.STORAGE_KEY, JSON.stringify(obj));
+                } catch (e) {}
+            }
+        };
+
+        // Seed records using the WhatsApp group message JSON structure & allowed `type` values
+        const SEED_ACTIVITIES = [
+            {
+                id: 'msg_1792478703346',
+                timestamp: '2026-12-01T06:44:34.11A.M',
+                sender: 'Kousik Barat',
+                message: "IN WARD \r\n(1) Job Work purpose 13 PC's \r\n(2) One pieces simple return ..\r\nTotal 14 piece Marbles",
+                photos: [],
+                type: 'Inward',
+                invoice: true,
+                stoneCount: '13',
+                noWorkerGatePass: '',
+                authority: '',
+                reference: '',
+                workerCount: '',
+                dock: 'Dock A1',
+                date: '2026-12-01',
+                startTime: '06:45',
+                endTime: '09:30',
+                status: 'Completed'
+            },
+            {
+                id: 'msg_1792478703410',
+                timestamp: '2026-12-01T07:15:10.05A.M',
+                sender: 'Rajesh Nair',
+                message: 'OUTWARD \r\n(1) 28 Slab Crates dispatched to Metro Hub\r\nInvoice verified',
+                photos: [],
+                type: 'Outward',
+                invoice: true,
+                stoneCount: '28',
+                noWorkerGatePass: 'GP-204',
+                authority: 'Shift Lead',
+                reference: 'REF-901',
+                workerCount: '4',
+                dock: 'Dock B1',
+                date: '2026-12-01',
+                startTime: '07:15',
+                endTime: '10:00',
+                status: 'In Progress'
+            },
+            {
+                id: 'msg_1792478703522',
+                timestamp: '2026-12-01T08:05:00.00A.M',
+                sender: 'Suresh Verma',
+                message: 'INWARD \r\n18 Cold-chain granite blocks received\r\nSeal intact',
+                photos: [],
+                type: 'Inward',
+                invoice: false,
+                stoneCount: '18',
+                noWorkerGatePass: '',
+                authority: 'QC Desk',
+                reference: 'CLD-119',
+                workerCount: '3',
+                dock: 'Cold Storage',
+                date: '2026-12-01',
+                startTime: '08:05',
+                endTime: '10:30',
+                status: 'In Progress'
+            },
+            {
+                id: 'msg_1792478703689',
+                timestamp: '2026-12-01T09:00:18.40A.M',
+                sender: 'Anita Deshmukh',
+                message: 'ASSET OUT \r\n2 Portable Bridge Saws & 4 Lifting Clamps sent for site calibration',
+                photos: [],
+                type: 'Asset Out',
+                invoice: false,
+                stoneCount: '6',
+                noWorkerGatePass: 'GP-208',
+                authority: 'Inventory Mgr',
+                reference: 'AST-309',
+                workerCount: '2',
+                dock: 'Zone C',
+                date: '2026-12-01',
+                startTime: '09:00',
+                endTime: '12:30',
+                status: 'In Progress'
+            },
+            {
+                id: 'msg_1792478703801',
+                timestamp: '2026-12-01T10:30:45.22A.M',
+                sender: 'Kousik Barat',
+                message: 'PHOTOS \r\nLot #402 Bookmatched Statuario Slab Inspection Photos uploaded',
+                photos: ['statuario_lot402_a.jpg', 'statuario_lot402_b.jpg'],
+                type: 'Photos',
+                invoice: false,
+                stoneCount: '22',
+                noWorkerGatePass: '',
+                authority: 'QC Desk',
+                reference: 'PHT-772',
+                workerCount: '1',
+                dock: 'Dock A2',
+                date: '2026-12-01',
+                startTime: '10:30',
+                endTime: '13:00',
+                status: 'Delayed'
+            },
+            {
+                id: 'msg_1792478703950',
+                timestamp: '2026-12-01T01:00:00.00P.M',
+                sender: 'Vikram Singh',
+                message: 'OUTWARD \r\n36 polished marble bundles scheduled for evening dispatch',
+                photos: [],
+                type: 'Outward',
+                invoice: true,
+                stoneCount: '36',
+                noWorkerGatePass: '',
+                authority: 'Dispatch Head',
+                reference: 'DSP-441',
+                workerCount: '6',
+                dock: 'Dock A1',
+                date: '2026-12-01',
+                startTime: '13:00',
+                endTime: '16:30',
+                status: 'Scheduled'
+            },
+            {
+                id: 'msg_1792478704112',
+                timestamp: '2026-12-01T02:00:00.00P.M',
+                sender: 'Deepak Kulkarni',
+                message: 'SKIP \r\nGeneral group chat acknowledgement — no gate movement',
+                photos: [],
+                type: 'Skip',
+                invoice: false,
+                stoneCount: '0',
+                noWorkerGatePass: '',
+                authority: '',
+                reference: 'SKP-054',
+                workerCount: '',
+                dock: 'Dock B1',
+                date: '2026-12-01',
+                startTime: '14:00',
+                endTime: '15:00',
+                status: 'Completed'
+            },
+            {
+                id: 'msg_1792478704288',
+                timestamp: '2026-11-30T08:12:00.00A.M',
+                sender: 'Kousik Barat',
+                message: 'INWARD \r\n40 Italian marble slabs received for job work',
+                photos: [],
+                type: 'Inward',
+                invoice: true,
+                stoneCount: '40',
+                noWorkerGatePass: '',
+                authority: 'Kousik Barat',
+                reference: 'ASN-883',
+                workerCount: '4',
+                dock: 'Dock A1',
+                date: '2026-11-30',
+                startTime: '08:12',
+                endTime: '11:00',
+                status: 'Completed'
+            },
+            {
+                id: 'msg_1792478704410',
+                timestamp: '2026-12-02T07:30:00.00A.M',
+                sender: 'Rajesh Nair',
+                message: 'INWARD \r\n26 quartz & marble pallets from South Quarry',
+                photos: [],
+                type: 'Inward',
+                invoice: true,
+                stoneCount: '26',
+                noWorkerGatePass: '',
+                authority: '',
+                reference: 'ASN-885',
+                workerCount: '3',
+                dock: 'Dock A2',
+                date: '2026-12-02',
+                startTime: '07:30',
+                endTime: '10:30',
+                status: 'Scheduled'
+            },
+            {
+                id: 'msg_1792478704599',
+                timestamp: '2026-12-03T11:10:00.00A.M',
+                sender: 'Anita Deshmukh',
+                message: 'OUTWARD \r\n38 slab crates loaded for regional dealer',
+                photos: [],
+                type: 'Outward',
+                invoice: true,
+                stoneCount: '38',
+                noWorkerGatePass: '',
+                authority: '',
+                reference: 'DSP-444',
+                workerCount: '5',
+                dock: 'Dock A1',
+                date: '2026-12-03',
+                startTime: '11:10',
+                endTime: '15:00',
+                status: 'Scheduled'
+            }
+        ];
+
+        CloudDriveAPI.init(SEED_ACTIVITIES);
+
+        // 4. DATE HELPER UTILITIES
+        function formatDateISO(date) {
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function parseISODate(isoStr) {
+            const [y, m, d] = isoStr.split('-').map(Number);
+            return new Date(y, m - 1, d);
+        }
+
+        function getMondayOfWeek(date) {
+            const d = new Date(date);
+            const day = d.getDay();
+            const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+            return new Date(d.setDate(diff));
+        }
+
+        function addDays(date, days) {
+            const d = new Date(date);
+            d.setDate(d.getDate() + days);
+            return d;
+        }
+
+        function timeToMinutes(timeStr) {
+            const [h, m] = timeStr.split(':').map(Number);
+            return h * 60 + m;
+        }
+
+        function getDurationHours(start, end) {
+            return Math.max(0.5, (timeToMinutes(end) - timeToMinutes(start)) / 60);
+        }
+
+        // 5. FILTERING & PERIOD RANGE LOGIC
+        function getPeriodDateRange() {
+            const cur = state.currentDate;
+            if (state.view === 'day') {
+                const iso = formatDateISO(cur);
+                return { start: iso, end: iso, days: [new Date(cur)] };
+            } else if (state.view === 'week') {
+                const mon = getMondayOfWeek(cur);
+                const days = Array.from({ length: 7 }, (_, i) => addDays(mon, i));
+                return {
+                    start: formatDateISO(days[0]),
+                    end: formatDateISO(days[6]),
+                    days
+                };
+            } else {
+                const firstDay = new Date(cur.getFullYear(), cur.getMonth(), 1);
+                const lastDay = new Date(cur.getFullYear(), cur.getMonth() + 1, 0);
+                const days = [];
+                for (let d = new Date(firstDay); d <= lastDay; d.setDate(d.getDate() + 1)) {
+                    days.push(new Date(d));
+                }
+                return {
+                    start: formatDateISO(firstDay),
+                    end: formatDateISO(lastDay),
+                    days
+                };
+            }
+        }
+
+        function getFilteredActivities(inCurrentPeriod = true) {
+            const range = getPeriodDateRange();
+            const allFiles = CloudDriveAPI.listActivities();
+            return allFiles.filter(act => {
+                const typeMatch = state.selectedTypes.has(act.type);
+                const dockMatch = state.selectedDock === 'ALL' || act.dock === state.selectedDock;
+                if (!typeMatch || !dockMatch) return false;
+                if (!matchesJsonAttributeFilters(act)) return false;
+                if (!inCurrentPeriod) return true;
+                return act.date >= range.start && act.date <= range.end;
+            });
+        }
+
+        /**
+         * Evaluates parsed WhatsApp JSON attributes (status/invoice, sender/carrier, stoneCount/pallets,
+         * timestamp, id, and dynamic key:value or comparison expressions such as sender:Kousik or stoneCount>=10).
+         */
+        function matchesJsonAttributeFilters(act) {
+            const { status, carrier, minPallets, customQuery } = state.attrFilters;
+
+            if (status && status !== 'ALL' && act.status !== status) {
+                return false;
+            }
+            if (carrier) {
+                const haySender = `${act.sender || ''} ${act.carrier || ''}`.toLowerCase();
+                if (!haySender.includes(carrier.toLowerCase())) return false;
+            }
+            if (minPallets > 0) {
+                const countVal = Number(act.stoneCount !== undefined && act.stoneCount !== '' ? act.stoneCount : act.pallets) || 0;
+                if (countVal < minPallets) return false;
+            }
+            if (customQuery) {
+                const clauses = customQuery.split(',').map(c => c.trim()).filter(Boolean);
+                for (const clause of clauses) {
+                    const cmpMatch = clause.match(/^([a-zA-Z0-9_.]+)\s*(>=|<=|>|<|=|:)\s*(.+)$/);
+                    if (cmpMatch) {
+                        const [, keyPath, op, rawVal] = cmpMatch;
+                        const actualVal = keyPath.split('.').reduce((acc, k) => (acc && acc[k] !== undefined ? acc[k] : undefined), act);
+                        if (actualVal === undefined || actualVal === null) return false;
+
+                        const cleanTarget = rawVal.replace(/^['"]|['"]$/g, '').trim();
+                        if (op === '>=' || op === '<=' || op === '>' || op === '<') {
+                            const numActual = Number(actualVal);
+                            const numTarget = Number(cleanTarget);
+                            if (Number.isNaN(numActual) || Number.isNaN(numTarget)) return false;
+                            if (op === '>=' && !(numActual >= numTarget)) return false;
+                            if (op === '<=' && !(numActual <= numTarget)) return false;
+                            if (op === '>' && !(numActual > numTarget)) return false;
+                            if (op === '<' && !(numActual < numTarget)) return false;
+                        } else if (op === '=') {
+                            if (String(actualVal).toLowerCase() !== cleanTarget.toLowerCase()) return false;
+                        } else {
+                            if (!String(actualVal).toLowerCase().includes(cleanTarget.toLowerCase())) return false;
+                        }
+                    } else {
+                        const searchable = `${act.fileName || ''} ${JSON.stringify(act)}`.toLowerCase();
+                        if (!searchable.includes(clause.toLowerCase())) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+
+        // 6. HEADER & NAVIGATION HANDLERS
+        function updateHeaderControls() {
+            const label = document.getElementById('currentDateLabel');
+            const cur = state.currentDate;
+            const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+            const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+            if (state.view === 'day') {
+                const weekday = cur.toLocaleDateString('en-US', { weekday: 'short' });
+                label.textContent = `${weekday}, ${monthNames[cur.getMonth()]} ${cur.getDate()}, ${cur.getFullYear()}`;
+            } else if (state.view === 'week') {
+                const mon = getMondayOfWeek(cur);
+                const sun = addDays(mon, 6);
+                if (mon.getMonth() === sun.getMonth()) {
+                    label.textContent = `${shortMonths[mon.getMonth()]} ${mon.getDate()} – ${sun.getDate()}, ${sun.getFullYear()}`;
+                } else {
+                    label.textContent = `${shortMonths[mon.getMonth()]} ${mon.getDate()} – ${shortMonths[sun.getMonth()]} ${sun.getDate()}, ${sun.getFullYear()}`;
+                }
+            } else {
+                label.textContent = `${monthNames[cur.getMonth()]} ${cur.getFullYear()}`;
+            }
+
+            // Update active view tab styling
+            ['day', 'week', 'month'].forEach(v => {
+                const btn = document.getElementById(`tab-${v}`);
+                if (state.view === v) {
+                    btn.className = 'view-tab px-3.5 py-1.5 text-xs font-semibold rounded-lg transition bg-blue-600 text-white shadow-sm';
+                } else {
+                    btn.className = 'view-tab px-3.5 py-1.5 text-xs font-semibold rounded-lg transition text-slate-300 hover:text-white hover:bg-slate-700/70';
+                }
+            });
+        }
+
+        function switchView(newView) {
+            state.view = newView;
+            syncFromCloudDrive(false);
+        }
+
+        function navigateDate(direction) {
+            const cur = state.currentDate;
+            if (state.view === 'day') {
+                state.currentDate = addDays(cur, direction);
+            } else if (state.view === 'week') {
+                state.currentDate = addDays(cur, direction * 7);
+            } else {
+                state.currentDate = new Date(cur.getFullYear(), cur.getMonth() + direction, 1);
+            }
+            syncFromCloudDrive(false);
+        }
+
+        function goToToday() {
+            state.currentDate = parseISODate(TODAY_STR);
+            syncFromCloudDrive(false);
+            showToast('Jumped to Today (Dec 1, 2026)');
+        }
+
+        async function syncFromCloudDrive(notify = true) {
+            await CloudDriveAPI.syncFilteredFilesFromCloud(notify);
+            renderAll();
+            if (!document.getElementById('fileStoreDrawer').classList.contains('translate-x-full')) {
+                renderFileStoreInspector();
+            }
+        }
+
+        // 7. SIDEBAR FILTERS & CAPACITY BARS RENDERING
+        function renderSidebarFilters() {
+            const container = document.getElementById('typeFilterList');
+            container.innerHTML = '';
+
+            Object.values(ACTIVITY_TYPES).forEach(t => {
+                const checked = state.selectedTypes.has(t.id);
+                const row = document.createElement('label');
+                row.className = `flex items-center justify-between p-2 rounded-xl border cursor-pointer transition select-none ${
+                    checked ? 'bg-slate-50/90 border-slate-200 text-slate-800' : 'bg-white border-transparent text-slate-400 hover:bg-slate-50'
+                }`;
+                row.innerHTML = `
+                    <div class="flex items-center gap-2.5">
+                        <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleTypeFilter('${t.id}')" class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer">
+                        <span class="w-2.5 h-2.5 rounded-full ${t.dot} shrink-0"></span>
+                        <span class="text-xs font-medium">${t.label}</span>
+                    </div>
+                `;
+                container.appendChild(row);
+            });
+
+            document.getElementById('activeFilterCount').textContent = `${state.selectedTypes.size}/5`;
+        }
+
+        function toggleTypeFilter(typeId) {
+            if (state.selectedTypes.has(typeId)) {
+                state.selectedTypes.delete(typeId);
+            } else {
+                state.selectedTypes.add(typeId);
+            }
+            renderAll();
+        }
+
+        function resetFilters() {
+            state.selectedTypes = new Set(VALID_EVENT_TYPES);
+            state.selectedDock = 'ALL';
+            state.attrFilters = { status: 'ALL', carrier: '', minPallets: 0, customQuery: '' };
+            document.getElementById('dockFilter').value = 'ALL';
+            document.getElementById('attrStatusFilter').value = 'ALL';
+            document.getElementById('attrCarrierFilter').value = '';
+            document.getElementById('attrMinPalletsFilter').value = '';
+            document.getElementById('attrCustomQuery').value = '';
+            renderAll();
+            showToast('Filters reset to all types, docks & JSON attributes');
+        }
+
+        // 8. KPI SUMMARY CALCULATION
+        function updateKPIs(periodEvents) {
+            const inbound = periodEvents.filter(e => e.type === 'Inward');
+            const outbound = periodEvents.filter(e => e.type === 'Outward');
+            const completed = periodEvents.filter(e => e.status === 'Completed').length;
+            const delayed = periodEvents.filter(e => e.status === 'Delayed').length;
+
+            const inPallets = inbound.reduce((sum, e) => sum + (e.pallets || 0), 0);
+            const outPallets = outbound.reduce((sum, e) => sum + (e.pallets || 0), 0);
+
+            // Utilization calculation across 5 docks * 16 operating hours/day
+            const range = getPeriodDateRange();
+            const activeDocksCount = state.selectedDock === 'ALL' ? DOCKS.length : 1;
+            const totalCapacityHours = activeDocksCount * 16 * range.days.length;
+            const scheduledHours = periodEvents.reduce((sum, e) => sum + getDurationHours(e.startTime, e.endTime), 0);
+            const utilization = totalCapacityHours > 0 ? Math.min(100, Math.round((scheduledHours / totalCapacityHours) * 100)) : 0;
+
+            document.getElementById('kpi-inbound').textContent = inbound.length;
+            document.getElementById('kpi-inbound-pallets').textContent = `${inPallets} plts`;
+
+            document.getElementById('kpi-outbound').textContent = outbound.length;
+            document.getElementById('kpi-outbound-pallets').textContent = `${outPallets} plts`;
+
+            document.getElementById('kpi-utilization').textContent = `${utilization}%`;
+            document.getElementById('kpi-util-bar').style.width = `${utilization}%`;
+
+            const utilBadge = document.getElementById('kpi-util-badge');
+            if (utilization >= 80) {
+                utilBadge.textContent = 'High Load';
+                utilBadge.className = 'text-xs font-medium text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded-md';
+            } else if (utilization >= 40) {
+                utilBadge.textContent = 'Optimal';
+                utilBadge.className = 'text-xs font-medium text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md';
+            } else {
+                utilBadge.textContent = 'Available';
+                utilBadge.className = 'text-xs font-medium text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded-md';
+            }
+
+            document.getElementById('kpi-total').textContent = periodEvents.length;
+            document.getElementById('kpi-completed-text').textContent = `${completed} completed · ${periodEvents.length - completed} remaining`;
+
+            const delayedEl = document.getElementById('kpi-delayed');
+            if (delayed > 0) {
+                delayedEl.textContent = `${delayed} delayed`;
+                delayedEl.classList.remove('hidden');
+            } else {
+                delayedEl.classList.add('hidden');
+            }
+
+            const periodLabel = state.view === 'day' ? 'Selected day' : state.view === 'week' ? '7-day window' : 'Selected month';
+            document.getElementById('kpi-period-sub1').textContent = periodLabel;
+            document.getElementById('kpi-period-sub2').textContent = periodLabel;
+            document.getElementById('visibleCountLabel').textContent = `Showing ${periodEvents.length} scheduled ${periodEvents.length === 1 ? 'activity' : 'activities'}`;
+        }
+
+        // 9. CALENDAR VIEW RENDERERS
+
+        // --- A. DAY VIEW: Hourly Timeline (06:00 - 22:00) by Warehouse Dock Columns ---
+        function renderDayView(periodEvents) {
+            document.getElementById('viewBadgeTitle').textContent = 'Day Dock & Zone Timeline (06:00 – 22:00)';
+            const viewport = document.getElementById('calendarViewport');
+            const visibleDocks = state.selectedDock === 'ALL' ? DOCKS : [state.selectedDock];
+            const startHour = 6;
+            const endHour = 22;
+            const totalHours = endHour - startHour; // 16 hours
+            const hourHeight = 64; // px per hour
+
+            let hoursColumnHTML = '';
+            for (let h = startHour; h < endHour; h++) {
+                const label = `${String(h).padStart(2, '0')}:00`;
+                hoursColumnHTML += `
+                    <div class="h-[64px] border-b border-slate-200/80 pr-3 text-right relative">
+                        <span class="text-[11px] font-mono font-medium text-slate-400 -top-2 relative">${label}</span>
+                    </div>
+                `;
+            }
+
+            // Current time indicator line if viewing Today (Dec 1, 2026 at ~09:45 simulated ops time)
+            const isToday = formatDateISO(state.currentDate) === TODAY_STR;
+            const currentMinutesOffset = (9 * 60 + 45) - (startHour * 60); // 09:45 AM
+            const nowTopPx = (currentMinutesOffset / 60) * hourHeight;
+
+            const dockColumnsHTML = visibleDocks.map(dock => {
+                const dockEvents = periodEvents.filter(e => e.dock === dock);
+
+                const eventCardsHTML = dockEvents.map(ev => {
+                    const cfg = ACTIVITY_TYPES[ev.type];
+                    const stCfg = STATUS_CONFIG[ev.status] || STATUS_CONFIG['Scheduled'];
+                    const startMins = Math.max(startHour * 60, timeToMinutes(ev.startTime));
+                    const endMins = Math.min(endHour * 60, timeToMinutes(ev.endTime));
+                    const topPx = ((startMins - startHour * 60) / 60) * hourHeight + 2;
+                    const heightPx = Math.max(44, ((endMins - startMins) / 60) * hourHeight - 4);
+
+                    return `
+                        <div onclick="openDetailDrawer('${ev.fileName}')"
+                             style="top: ${topPx}px; height: ${heightPx}px;"
+                             class="absolute left-1.5 right-1.5 rounded-xl border border-slate-200/90 border-l-4 ${cfg.border} ${cfg.bg} p-2.5 shadow-sm hover:shadow-md transition cursor-pointer overflow-hidden flex flex-col justify-between group">
+                            <div>
+                                <div class="flex items-center justify-between gap-1">
+                                    <span class="font-mono text-[10px] font-semibold ${cfg.subtext} truncate" title="Backend file: ${ev.fileName}">${ev.fileName}</span>
+                                    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold border shrink-0 ${stCfg.badge}">
+                                        <span class="w-1.5 h-1.5 rounded-full ${stCfg.dot}"></span>
+                                        ${ev.status}
+                                    </span>
+                                </div>
+                                <p class="text-xs font-bold ${cfg.text} truncate mt-0.5 group-hover:underline">${ev.title}</p>
+                            </div>
+                            ${heightPx >= 68 ? `
+                            <div class="flex items-center justify-between text-[11px] ${cfg.subtext} pt-1 border-t border-black/5">
+                                <span class="truncate max-w-[65%]">${ev.carrier}</span>
+                                <span class="font-mono font-semibold tabular-nums">${ev.pallets} plts</span>
+                            </div>` : ''}
+                        </div>
+                    `;
+                }).join('');
+
+                return `
+                    <div class="flex-1 min-w-[210px] border-r border-slate-200 last:border-r-0 relative timeline-grid-lines" style="height: ${totalHours * hourHeight}px;">
+                        ${isToday ? `
+                            <div style="top: ${nowTopPx}px;" class="absolute left-0 right-0 z-10 pointer-events-none flex items-center">
+                                <div class="w-2 h-2 rounded-full bg-rose-500 -ml-1"></div>
+                                <div class="h-0.5 bg-rose-500/80 w-full"></div>
+                            </div>
+                        ` : ''}
+                        ${eventCardsHTML}
+                    </div>
+                `;
+            }).join('');
+
+            viewport.innerHTML = `
+                <div class="min-w-[780px] flex flex-col">
+                    <!-- Sticky Dock Column Headers -->
+                    <div class="flex border-b border-slate-200 bg-slate-50 sticky top-0 z-20">
+                        <div class="w-20 shrink-0 py-3 px-2 text-center text-[11px] font-bold uppercase tracking-wider text-slate-400 border-r border-slate-200">
+                            Time
+                        </div>
+                        ${visibleDocks.map(dock => {
+                            const count = periodEvents.filter(e => e.dock === dock).length;
+                            return `
+                                <div class="flex-1 min-w-[210px] py-2.5 px-3 border-r border-slate-200 last:border-r-0 flex items-center justify-between">
+                                    <div class="flex items-center gap-2">
+                                        <span class="w-2 h-2 rounded-full bg-slate-700"></span>
+                                        <span class="text-xs font-bold text-slate-800">${dock}</span>
+                                    </div>
+                                    <span class="text-[11px] font-mono bg-slate-200/70 text-slate-600 px-2 py-0.5 rounded-md">${count} tasks</span>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+
+                    <!-- Scrollable Hourly Grid -->
+                    <div class="flex">
+                        <div class="w-20 shrink-0 bg-slate-50/50 border-r border-slate-200 pt-2">
+                            ${hoursColumnHTML}
+                        </div>
+                        <div class="flex-1 flex">
+                            ${dockColumnsHTML}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // --- B. WEEK VIEW: 7-Day Operational Grid (Mon - Sun) ---
+        function renderWeekView(periodEvents) {
+            document.getElementById('viewBadgeTitle').textContent = 'Weekly Warehouse Dispatch & Dock Schedule';
+            const viewport = document.getElementById('calendarViewport');
+            const range = getPeriodDateRange();
+            const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+            const columnsHTML = range.days.map((dayObj, idx) => {
+                const iso = formatDateISO(dayObj);
+                const isToday = iso === TODAY_STR;
+                const dayEvents = periodEvents
+                    .filter(e => e.date === iso)
+                    .sort((a, b) => a.startTime.localeCompare(b.startTime));
+
+                const totalPallets = dayEvents.reduce((sum, e) => sum + (e.pallets || 0), 0);
+                // Daily capacity % (assuming 40 dock-hours/day normal benchmark)
+                const totalHrs = dayEvents.reduce((sum, e) => sum + getDurationHours(e.startTime, e.endTime), 0);
+                const capPct = Math.min(100, Math.round((totalHrs / 32) * 100));
+
+                const cardsHTML = dayEvents.length === 0
+                    ? `<div class="h-28 rounded-xl border border-dashed border-slate-200 flex flex-col items-center justify-center text-slate-400 text-xs p-3 text-center">
+                           <span>No activities</span>
+                           <button onclick="openCreateModal('${iso}')" class="mt-1.5 text-[11px] font-semibold text-blue-600 hover:underline">+ Add slot</button>
+                       </div>`
+                    : dayEvents.map(ev => {
+                        const cfg = ACTIVITY_TYPES[ev.type];
+                        const stCfg = STATUS_CONFIG[ev.status] || STATUS_CONFIG['Scheduled'];
+                        return `
+                            <div onclick="openDetailDrawer('${ev.fileName}')"
+                                 title="File: ${ev.fileName} | ${ev.title} (${ev.startTime}–${ev.endTime}) | ${ev.dock}"
+                                 class="rounded-xl border border-slate-200/90 border-l-4 ${cfg.border} ${cfg.bg} p-2.5 shadow-sm hover:shadow transition cursor-pointer group">
+                                <div class="flex items-center justify-between gap-1 text-[10px] font-mono ${cfg.subtext}">
+                                    <span class="font-semibold">${ev.startTime}–${ev.endTime}</span>
+                                    <span class="px-1.5 py-0.2 rounded bg-white/80 text-slate-700 font-semibold">${ev.dock}</span>
+                                </div>
+                                <p class="text-xs font-bold ${cfg.text} mt-1 leading-snug group-hover:underline">${ev.title}</p>
+                                <div class="mt-1 font-mono text-[10px] text-slate-500 truncate flex items-center gap-1">
+                                    <i data-lucide="file-json" class="w-3 h-3 shrink-0 opacity-70"></i>
+                                    <span class="truncate">${ev.fileName}</span>
+                                </div>
+                                <div class="flex items-center justify-between mt-2 pt-1.5 border-t border-black/5 text-[11px]">
+                                    <span class="inline-flex items-center gap-1 font-medium text-slate-700">
+                                        <span class="w-1.5 h-1.5 rounded-full ${stCfg.dot}"></span>
+                                        ${ev.status}
+                                    </span>
+                                    <span class="font-mono font-semibold ${cfg.subtext} tabular-nums">${ev.pallets} plts</span>
+                                </div>
+                            </div>
+                        `;
+                    }).join('');
+
+                return `
+                    <div class="flex-1 min-w-[205px] border-r border-slate-200 last:border-r-0 flex flex-col ${isToday ? 'bg-blue-50/25' : 'bg-white'}">
+                        <!-- Day Column Header -->
+                        <div class="p-3 border-b border-slate-200 ${isToday ? 'bg-blue-50/80' : 'bg-slate-50/80'} sticky top-0 z-10">
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-2">
+                                    <span class="text-xs font-bold uppercase ${isToday ? 'text-blue-700' : 'text-slate-500'}">${dayNames[idx]}</span>
+                                    <span class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold tabular-nums ${
+                                        isToday ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-800'
+                                    }">${dayObj.getDate()}</span>
+                                </div>
+                                <button onclick="jumpToDay('${iso}')" title="Open Day Timeline" class="text-[11px] font-medium text-slate-500 hover:text-blue-600 px-1.5 py-0.5 rounded hover:bg-white transition">
+                                    Timeline →
+                                </button>
+                            </div>
+                            <!-- Daily Capacity & Pallet Bar -->
+                            <div class="mt-2.5">
+                                <div class="flex items-center justify-between text-[11px] text-slate-500 mb-1">
+                                    <span class="font-mono tabular-nums">${totalPallets} plts</span>
+                                    <span class="font-mono tabular-nums">${capPct}% cap</span>
+                                </div>
+                                <div class="w-full h-1.5 bg-slate-200/80 rounded-full overflow-hidden">
+                                    <div class="h-full ${capPct > 80 ? 'bg-amber-500' : 'bg-blue-600'} rounded-full" style="width: ${capPct}%"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Stacked Event Cards -->
+                        <div class="p-2.5 space-y-2.5 flex-1">
+                            ${cardsHTML}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            viewport.innerHTML = `
+                <div class="min-w-[1150px] min-h-full flex">
+                    ${columnsHTML}
+                </div>
+            `;
+        }
+
+        // --- C. MONTH VIEW: Full Calendar Grid with Overflow & Daily Summaries ---
+        function renderMonthView(periodEvents) {
+            document.getElementById('viewBadgeTitle').textContent = 'Monthly Activity Overview (Click any day for hourly timeline)';
+            const viewport = document.getElementById('calendarViewport');
+            const cur = state.currentDate;
+            const year = cur.getFullYear();
+            const month = cur.getMonth();
+
+            const firstOfMonth = new Date(year, month, 1);
+            const startGridDate = getMondayOfWeek(firstOfMonth);
+            const totalCells = 35; // 5 weeks standard grid (or 42 if needed)
+            const lastOfMonth = new Date(year, month + 1, 0);
+            const neededCells = (firstOfMonth.getDay() === 0 || (firstOfMonth.getDay() === 6 && lastOfMonth.getDate() >= 30)) ? 42 : 35;
+
+            const dayHeaders = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+            const headerRowHTML = dayHeaders.map(d => `
+                <div class="py-2.5 px-3 text-xs font-bold uppercase tracking-wider text-slate-500 border-r border-slate-200 last:border-r-0 bg-slate-50">
+                    ${d}
+                </div>
+            `).join('');
+
+            let cellsHTML = '';
+            for (let i = 0; i < neededCells; i++) {
+                const cellDate = addDays(startGridDate, i);
+                const iso = formatDateISO(cellDate);
+                const isCurrentMonth = cellDate.getMonth() === month;
+                const isToday = iso === TODAY_STR;
+
+                // Match events across entire dataset if in adjacent padding days too
+                const dayEvents = CloudDriveAPI.listActivities()
+                    .filter(e => e.date === iso && state.selectedTypes.has(e.type) && (state.selectedDock === 'ALL' || e.dock === state.selectedDock) && matchesJsonAttributeFilters(e))
+                    .sort((a, b) => a.startTime.localeCompare(b.startTime));
+
+                const totalPallets = dayEvents.reduce((sum, e) => sum + (e.pallets || 0), 0);
+                const maxVisible = 3;
+                const visibleSlice = dayEvents.slice(0, maxVisible);
+                const overflowCount = dayEvents.length - maxVisible;
+
+                const pillsHTML = visibleSlice.map(ev => {
+                    const cfg = ACTIVITY_TYPES[ev.type];
+                    return `
+                        <div onclick="event.stopPropagation(); openDetailDrawer('${ev.fileName}')"
+                             title="File: ${ev.fileName}"
+                             class="px-2 py-1 rounded-md border-l-[3px] ${cfg.border} ${cfg.bg} text-[11px] font-medium ${cfg.text} truncate flex items-center justify-between gap-1 hover:brightness-95 transition">
+                            <span class="truncate"><span class="font-mono text-[10px] opacity-75">${ev.startTime}</span> ${ev.title}</span>
+                        </div>
+                    `;
+                }).join('');
+
+                cellsHTML += `
+                    <div onclick="jumpToDay('${iso}')"
+                         class="min-h-[125px] border-r border-b border-slate-200 last:border-r-0 p-2 flex flex-col justify-between transition cursor-pointer group ${
+                             isCurrentMonth ? (isToday ? 'bg-blue-50/40' : 'bg-white hover:bg-slate-50/90') : 'bg-slate-50/70 text-slate-400 hover:bg-slate-100/60'
+                         }">
+                        <div>
+                            <div class="flex items-center justify-between mb-1.5">
+                                <span class="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold tabular-nums ${
+                                    isToday ? 'bg-blue-600 text-white shadow-sm' : isCurrentMonth ? 'text-slate-700 group-hover:bg-slate-200/70' : 'text-slate-400'
+                                }">${cellDate.getDate()}</span>
+                                ${totalPallets > 0 ? `<span class="text-[10px] font-mono font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded tabular-nums">${totalPallets} plts</span>` : ''}
+                            </div>
+                            <div class="space-y-1">
+                                ${pillsHTML}
+                                ${overflowCount > 0 ? `<div class="text-[11px] font-semibold text-blue-600 pl-1 pt-0.5">+${overflowCount} more tasks</div>` : ''}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+
+            viewport.innerHTML = `
+                <div class="min-w-[900px] flex flex-col h-full">
+                    <div class="grid grid-cols-7 border-b border-slate-200 sticky top-0 z-10">
+                        ${headerRowHTML}
+                    </div>
+                    <div class="grid grid-cols-7 flex-1">
+                        ${cellsHTML}
+                    </div>
+                </div>
+            `;
+        }
+
+        function jumpToDay(isoStr) {
+            state.currentDate = parseISODate(isoStr);
+            state.view = 'day';
+            renderAll();
+        }
+
+        // 10. DETAIL DRAWER (VIEW, UPDATE STATUS, INSPECT RAW FILE, DELETE)
+        function openDetailDrawer(fileName) {
+            const rawJson = CloudDriveAPI.readFile(fileName);
+            if (!rawJson) return;
+            const ev = normalizeMessageRecord(JSON.parse(rawJson), fileName);
+
+            state.selectedFilename = fileName;
+            const cfg = ACTIVITY_TYPES[ev.type] || ACTIVITY_TYPES['Inward'];
+
+            document.getElementById('drawerRefId').textContent = ev.fileName;
+            const badge = document.getElementById('drawerTypeBadge');
+            badge.textContent = cfg.label;
+            badge.className = `text-xs font-semibold px-2.5 py-1 rounded-md border ${cfg.badge}`;
+
+            const statusOptions = ['Scheduled', 'In Progress', 'Completed', 'Delayed'].map(st => `
+                <button onclick="updateActivityStatus('${ev.fileName}', '${st}')"
+                        class="px-3 py-2 rounded-xl text-xs font-semibold border text-left flex items-center justify-between transition ${
+                            ev.status === st
+                                ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }">
+                    <span class="flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full ${STATUS_CONFIG[st].dot}"></span>
+                        ${st}
+                    </span>
+                    ${ev.status === st ? '<i data-lucide="check" class="w-3.5 h-3.5 text-emerald-400"></i>' : ''}
+                </button>
+            `).join('');
+
+            document.getElementById('drawerContent').innerHTML = `
+                <div>
+                    <div class="flex items-center gap-2 text-xs font-mono text-slate-500 mb-1">
+                        <span>REF: ${ev.refId}</span>
+                        <span>•</span>
+                        <span class="truncate">${ev.cloudPath || '/WMS-Activities/' + ev.fileName}</span>
+                    </div>
+                    <h2 class="text-lg font-bold text-slate-900 leading-snug">${ev.title}</h2>
+                    <p class="text-xs text-slate-500 mt-1 flex items-center gap-1.5">
+                        <i data-lucide="building-2" class="w-3.5 h-3.5"></i>
+                        ${document.getElementById('facilitySelector').value}
+                    </p>
+                </div>
+
+                <!-- Live Status Selector -->
+                <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
+                    <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2.5">Operational Status (Patches Cloud Drive File)</label>
+                    <div class="grid grid-cols-2 gap-2">
+                        ${statusOptions}
+                    </div>
+                </div>
+
+                <!-- Logistics Spec Grid -->
+                <div class="grid grid-cols-2 gap-3">
+                    <div class="p-3.5 rounded-xl border border-slate-200 bg-white">
+                        <span class="text-[11px] font-medium text-slate-400 block">Assigned Bay / Zone</span>
+                        <span class="text-sm font-bold text-slate-800 mt-0.5 flex items-center gap-1.5">
+                            <i data-lucide="map-pin" class="w-4 h-4 text-blue-600"></i>
+                            ${ev.dock}
+                        </span>
+                    </div>
+                    <div class="p-3.5 rounded-xl border border-slate-200 bg-white">
+                        <span class="text-[11px] font-medium text-slate-400 block">Pallet Volume</span>
+                        <span class="text-sm font-bold font-mono text-slate-800 mt-0.5 flex items-center gap-1.5 tabular-nums">
+                            <i data-lucide="boxes" class="w-4 h-4 text-emerald-600"></i>
+                            ${ev.pallets} Pallets
+                        </span>
+                    </div>
+                    <div class="p-3.5 rounded-xl border border-slate-200 bg-white">
+                        <span class="text-[11px] font-medium text-slate-400 block">Scheduled Date</span>
+                        <span class="text-sm font-bold font-mono text-slate-800 mt-0.5 block">${ev.date}</span>
+                    </div>
+                    <div class="p-3.5 rounded-xl border border-slate-200 bg-white">
+                        <span class="text-[11px] font-medium text-slate-400 block">Time Window</span>
+                        <span class="text-sm font-bold font-mono text-slate-800 mt-0.5 block tabular-nums">${ev.startTime} – ${ev.endTime}</span>
+                    </div>
+                </div>
+
+                <div class="p-4 rounded-xl border border-slate-200 bg-white space-y-3">
+                    <div>
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">Carrier / Assigned Crew</span>
+                        <p class="text-sm font-semibold text-slate-800 mt-0.5">${ev.carrier || 'Internal Warehouse Crew'}</p>
+                    </div>
+                    <div class="pt-2.5 border-t border-slate-100">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">Dock & Handling Instructions</span>
+                        <p class="text-xs text-slate-600 mt-1 leading-relaxed">${ev.notes || 'No special handling notes attached.'}</p>
+                    </div>
+                </div>
+
+                <!-- Raw Backend File Preview -->
+                <div class="rounded-xl border border-slate-800 bg-slate-950 overflow-hidden">
+                    <div class="px-3.5 py-2 bg-slate-900 border-b border-slate-800 flex items-center justify-between">
+                        <span class="font-mono text-[11px] font-semibold text-amber-300 flex items-center gap-1.5">
+                            <i data-lucide="file-json" class="w-3.5 h-3.5"></i>
+                            ${ev.fileName}
+                        </span>
+                        <button onclick="openFileStoreDrawer('${ev.fileName}')" class="text-[11px] font-medium text-blue-400 hover:underline">
+                            Open in File Inspector →
+                        </button>
+                    </div>
+                    <pre class="p-3 text-[11px] font-mono text-emerald-300 overflow-x-auto max-h-44 leading-relaxed">${escapeHtml(rawJson)}</pre>
+                </div>
+            `;
+
+            document.getElementById('detailDrawerBackdrop').classList.remove('hidden');
+            document.getElementById('detailDrawer').classList.remove('translate-x-full');
+            lucide.createIcons();
+        }
+
+        function closeDetailDrawer() {
+            document.getElementById('detailDrawerBackdrop').classList.add('hidden');
+            document.getElementById('detailDrawer').classList.add('translate-x-full');
+            state.selectedFilename = null;
+        }
+
+        async function updateActivityStatus(fileName, newStatus) {
+            const updated = await CloudDriveAPI.updateActivityFile(fileName, { status: newStatus });
+            if (!updated) return;
+            renderAll();
+            openDetailDrawer(fileName);
+            showToast(`Updated ${fileName} in Drive → "${newStatus}"`);
+        }
+
+        async function deleteSelectedActivity() {
+            if (!state.selectedFilename) return;
+            const targetFile = state.selectedFilename;
+            await CloudDriveAPI.deleteActivityFile(targetFile);
+            closeDetailDrawer();
+            renderAll();
+            showToast(`Deleted ${targetFile} from Drive`);
+        }
+
+        function downloadSelectedActivityFile() {
+            if (!state.selectedFilename) return;
+            const raw = CloudDriveAPI.readFile(state.selectedFilename);
+            if (!raw) return;
+            triggerJsonDownload(state.selectedFilename, raw);
+            showToast(`Downloaded ${state.selectedFilename}`);
+        }
+
+        // =========================================================================
+        // 10B. CLOUD DRIVE FILE STORE INSPECTOR DRAWER
+        // =========================================================================
+        function openFileStoreDrawer(focusFileName = null) {
+            closeDetailDrawer();
+            if (focusFileName) {
+                state.inspectedFilename = focusFileName;
+            } else if (!state.inspectedFilename || !virtualFileStore.has(state.inspectedFilename)) {
+                const visibleList = CloudDriveAPI.listActivities();
+                state.inspectedFilename = visibleList[0]?.fileName || Array.from(virtualFileStore.keys()).sort()[0] || null;
+            }
+            renderFileStoreInspector();
+            document.getElementById('fileStoreBackdrop').classList.remove('hidden');
+            document.getElementById('fileStoreDrawer').classList.remove('translate-x-full');
+            lucide.createIcons();
+        }
+
+        function closeFileStoreDrawer() {
+            document.getElementById('fileStoreBackdrop').classList.add('hidden');
+            document.getElementById('fileStoreDrawer').classList.add('translate-x-full');
+        }
+
+        function renderFileStoreInspector() {
+            const query = (document.getElementById('fsSearchInput')?.value || '').toLowerCase().trim();
+            const bounds = getActiveCloudDateFilterBounds();
+
+            // Filter by parsed JSON event `timestamp` date bounds + active JSON attribute filters
+            const dateFilteredEntries = Array.from(virtualFileStore.entries())
+                .filter(([fname, raw]) => {
+                    try {
+                        const parsed = JSON.parse(raw);
+                        const norm = normalizeMessageRecord(parsed, fname);
+                        if (state.driveConfig.dateFilterMode !== 'all_dates') {
+                            if (norm.date < bounds.start || norm.date > bounds.end) return false;
+                        }
+                        return matchesJsonAttributeFilters(norm);
+                    } catch (e) {
+                        return false;
+                    }
+                })
+                .sort((a, b) => a[0].localeCompare(b[0]));
+
+            const filtered = query
+                ? dateFilteredEntries.filter(([fname, raw]) => fname.toLowerCase().includes(query) || raw.toLowerCase().includes(query))
+                : dateFilteredEntries;
+
+            let totalBytes = 0;
+            dateFilteredEntries.forEach(([, raw]) => { totalBytes += new Blob([raw]).size; });
+
+            document.getElementById('fsTotalFilesLabel').textContent = `${dateFilteredEntries.length} matching files`;
+            document.getElementById('fsTotalBytesLabel').textContent = `${(totalBytes / 1024).toFixed(1)} KB`;
+
+            const listEl = document.getElementById('fsFileList');
+            listEl.innerHTML = filtered.map(([fname, raw]) => {
+                let parsed = {};
+                try { parsed = JSON.parse(raw); } catch (e) {}
+                const isSelected = state.inspectedFilename === fname;
+                const cfg = ACTIVITY_TYPES[canonicalizeEventType(parsed.type)] || ACTIVITY_TYPES['Inward'];
+                const sizeBytes = new Blob([raw]).size;
+
+                return `
+                    <div onclick="selectInspectedFile('${fname}')"
+                         class="p-2.5 rounded-xl border cursor-pointer transition flex items-start justify-between gap-2 ${
+                             isSelected
+                                 ? 'bg-blue-600/20 border-blue-500 text-white'
+                                 : 'bg-slate-900/80 border-slate-800 hover:border-slate-700 text-slate-300'
+                         }">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full ${cfg.dot} shrink-0"></span>
+                                <span class="font-mono text-xs font-semibold ${isSelected ? 'text-amber-300' : 'text-slate-100'} truncate">${fname}</span>
+                            </div>
+                            <p class="text-[11px] text-slate-400 truncate mt-0.5">${parsed.title || 'Untitled Activity'}</p>
+                        </div>
+                        <span class="font-mono text-[10px] text-slate-500 shrink-0">${sizeBytes}B</span>
+                    </div>
+                `;
+            }).join('') || `<div class="p-6 text-center text-xs text-slate-500">No timestamp files match the active Drive date filter (${bounds.label}).</div>`;
+
+            // Update right-hand raw JSON payload pane
+            const activeRaw = state.inspectedFilename ? virtualFileStore.get(state.inspectedFilename) : null;
+            document.getElementById('fsPreviewFilename').textContent = state.inspectedFilename || 'No file selected';
+            document.getElementById('fsJsonPayload').textContent = activeRaw || '// Select a timestamped .json file on the left';
+            lucide.createIcons();
+        }
+
+        // =========================================================================
+        // 10C. GOOGLE DRIVE / ONEDRIVE CONNECTOR & DATE-FILTER MODAL
+        // =========================================================================
+        function openDriveConnectModal() {
+            const modal = document.getElementById('driveModalBackdrop');
+            const radios = document.querySelectorAll('input[name="driveProvider"]');
+            radios.forEach(r => { r.checked = r.value === state.driveConfig.provider; });
+            document.getElementById('driveClientId').value = state.driveConfig.clientId || '';
+            document.getElementById('driveAccessToken').value = state.driveConfig.accessToken || '';
+            document.getElementById('driveFolderId').value = state.driveConfig.folderId || '';
+            document.getElementById('driveDateFilterMode').value = state.driveConfig.dateFilterMode || 'view_range';
+            document.getElementById('driveCustomStart').value = state.driveConfig.customStart || TODAY_STR;
+            document.getElementById('driveCustomEnd').value = state.driveConfig.customEnd || '2026-12-07';
+
+            toggleDriveFields();
+            updateDriveQueryPreview();
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            lucide.createIcons();
+        }
+
+        function closeDriveConnectModal() {
+            const modal = document.getElementById('driveModalBackdrop');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function toggleDriveFields() {
+            const selected = document.querySelector('input[name="driveProvider"]:checked')?.value || 'demo';
+            const credBox = document.getElementById('liveCloudCredentialsBox');
+            const folderLabel = document.getElementById('driveFolderLabel');
+            const clientLabel = document.getElementById('driveClientIdLabel');
+            const signInBtnText = document.getElementById('oauthSignInBtnText');
+            const statusEl = document.getElementById('oauthSessionStatus');
+
+            if (selected === 'demo') {
+                credBox.classList.add('hidden');
+            } else {
+                credBox.classList.remove('hidden');
+                if (selected === 'gdrive') {
+                    clientLabel.textContent = 'Google OAuth Client ID *';
+                    document.getElementById('driveClientId').placeholder = '123456789-abc.apps.googleusercontent.com';
+                    folderLabel.textContent = 'Shared Google Drive Folder ID *';
+                    signInBtnText.textContent = 'Sign in with Google';
+                } else {
+                    clientLabel.textContent = 'Microsoft Entra App Client ID *';
+                    document.getElementById('driveClientId').placeholder = 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx';
+                    folderLabel.textContent = 'Shared OneDrive Folder Item ID';
+                    signInBtnText.textContent = 'Sign in with Microsoft';
+                }
+
+                const hasValidToken = state.driveConfig.accessToken && (!state.driveConfig.tokenExpiresAt || Date.now() < state.driveConfig.tokenExpiresAt);
+                statusEl.textContent = hasValidToken
+                    ? `Authenticated${state.driveConfig.userEmail ? ' as ' + state.driveConfig.userEmail : ''} • Ready to sync`
+                    : 'Not signed in • Tap Sign In for mobile OAuth popup';
+            }
+            updateDriveQueryPreview();
+        }
+
+        /**
+         * Launches native Google Identity Services (GIS) or Microsoft MSAL OAuth 2.0 popup
+         * directly in the mobile/desktop browser without needing a backend server.
+         */
+        async function triggerCloudOAuthLogin() {
+            const provider = document.querySelector('input[name="driveProvider"]:checked')?.value || 'demo';
+            const clientId = document.getElementById('driveClientId').value.trim();
+            const folderId = document.getElementById('driveFolderId').value.trim();
+
+            if (!clientId) {
+                showToast('Please enter your OAuth Client ID first');
+                document.getElementById('driveClientId').focus();
+                return;
+            }
+
+            state.driveConfig.provider = provider;
+            state.driveConfig.clientId = clientId;
+            state.driveConfig.folderId = folderId;
+
+            if (provider === 'gdrive') {
+                if (!window.google || !google.accounts || !google.accounts.oauth2) {
+                    showToast('Google Identity SDK still loading — retry in 1 second');
+                    return;
+                }
+                const tokenClient = google.accounts.oauth2.initTokenClient({
+                    client_id: clientId,
+                    scope: 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly',
+                    callback: async (tokenResponse) => {
+                        if (tokenResponse.error) {
+                            showToast(`Google OAuth Error: ${tokenResponse.error}`);
+                            return;
+                        }
+                        state.driveConfig.accessToken = tokenResponse.access_token;
+                        state.driveConfig.tokenExpiresAt = Date.now() + ((Number(tokenResponse.expires_in) || 3500) * 1000);
+                        document.getElementById('driveAccessToken').value = tokenResponse.access_token;
+                        CloudDriveAPI.saveConfig();
+                        toggleDriveFields();
+                        closeDriveConnectModal();
+                        await syncFromCloudDrive(true);
+                    }
+                });
+                tokenClient.requestAccessToken({ prompt: '' });
+            } else if (provider === 'onedrive') {
+                if (!window.msal) {
+                    showToast('Microsoft MSAL SDK still loading — retry in 1 second');
+                    return;
+                }
+                try {
+                    const msalInstance = new msal.PublicClientApplication({
+                        auth: {
+                            clientId,
+                            authority: 'https://login.microsoftonline.com/common',
+                            redirectUri: window.location.origin + window.location.pathname
+                        },
+                        cache: { cacheLocation: 'localStorage' }
+                    });
+                    if (typeof msalInstance.initialize === 'function') {
+                        await msalInstance.initialize();
+                    }
+                    const loginResult = await msalInstance.loginPopup({
+                        scopes: ['Files.ReadWrite.All', 'User.Read']
+                    });
+                    state.driveConfig.accessToken = loginResult.accessToken;
+                    state.driveConfig.tokenExpiresAt = loginResult.expiresOn ? new Date(loginResult.expiresOn).getTime() : (Date.now() + 3500 * 1000);
+                    state.driveConfig.userEmail = loginResult.account?.username || '';
+                    document.getElementById('driveAccessToken').value = loginResult.accessToken;
+                    CloudDriveAPI.saveConfig();
+                    toggleDriveFields();
+                    closeDriveConnectModal();
+                    await syncFromCloudDrive(true);
+                } catch (err) {
+                    console.error('MSAL OAuth Error:', err);
+                    showToast(`Microsoft OAuth Error: ${err.message || 'Popup blocked'}`);
+                }
+            }
+        }
+
+        function copyShareableMobileLink() {
+            const provider = document.querySelector('input[name="driveProvider"]:checked')?.value || state.driveConfig.provider;
+            const clientId = document.getElementById('driveClientId').value.trim();
+            const folderId = document.getElementById('driveFolderId').value.trim();
+
+            const url = new URL(window.location.href.split('?')[0]);
+            url.searchParams.set('provider', provider);
+            if (folderId) url.searchParams.set('folderId', folderId);
+            if (clientId) url.searchParams.set('clientId', clientId);
+
+            const textarea = document.createElement('textarea');
+            textarea.value = url.toString();
+            document.body.appendChild(textarea);
+            textarea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textarea);
+            showToast('Copied mobile share link with Drive Folder & OAuth config!');
+        }
+
+        function closeDriveConnectModal() {
+            const modal = document.getElementById('driveModalBackdrop');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function updateDriveQueryPreview() {
+            const selectedProvider = document.querySelector('input[name="driveProvider"]:checked')?.value || 'demo';
+            const filterMode = document.getElementById('driveDateFilterMode').value;
+            const customInputs = document.getElementById('customDriveDateInputs');
+
+            if (filterMode === 'custom_range') {
+                customInputs.classList.remove('hidden');
+                customInputs.classList.add('grid');
+            } else {
+                customInputs.classList.add('hidden');
+                customInputs.classList.remove('grid');
+            }
+
+            // Temporarily compute bounds for preview
+            const tempCfg = {
+                ...state.driveConfig,
+                provider: selectedProvider,
+                dateFilterMode: filterMode,
+                customStart: document.getElementById('driveCustomStart').value,
+                customEnd: document.getElementById('driveCustomEnd').value
+            };
+            const prevCfg = state.driveConfig;
+            state.driveConfig = tempCfg;
+            const bounds = getActiveCloudDateFilterBounds();
+            const queryStr = buildCloudDateFilterQuery(selectedProvider, bounds);
+            state.driveConfig = prevCfg;
+
+            document.getElementById('driveApiQueryPreview').textContent = queryStr;
+        }
+
+        async function saveDriveSettings(event) {
+            event.preventDefault();
+            const selectedProvider = document.querySelector('input[name="driveProvider"]:checked')?.value || 'demo';
+            state.driveConfig = {
+                ...state.driveConfig,
+                provider: selectedProvider,
+                clientId: document.getElementById('driveClientId').value.trim(),
+                accessToken: document.getElementById('driveAccessToken').value.trim(),
+                folderId: document.getElementById('driveFolderId').value.trim(),
+                dateFilterMode: document.getElementById('driveDateFilterMode').value,
+                customStart: document.getElementById('driveCustomStart').value,
+                customEnd: document.getElementById('driveCustomEnd').value
+            };
+            CloudDriveAPI.saveConfig();
+            closeDriveConnectModal();
+            await syncFromCloudDrive(true);
+        }
+
+        function selectInspectedFile(fname) {
+            state.inspectedFilename = fname;
+            renderFileStoreInspector();
+        }
+
+        function copyPreviewJson() {
+            const text = document.getElementById('fsJsonPayload').textContent;
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            document.body.appendChild(textarea);
+            textarea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textarea);
+            showToast(`Copied ${state.inspectedFilename} payload`);
+        }
+
+        function downloadPreviewJson() {
+            if (!state.inspectedFilename) return;
+            const raw = virtualFileStore.get(state.inspectedFilename);
+            if (!raw) return;
+            triggerJsonDownload(state.inspectedFilename, raw);
+            showToast(`Downloaded ${state.inspectedFilename}`);
+        }
+
+        function exportAllFilesBundle() {
+            const bundle = {
+                exportedAt: new Date().toISOString(),
+                provider: state.driveConfig.provider,
+                directory: '/WMS-Activities/',
+                fileCount: virtualFileStore.size,
+                files: Object.fromEntries(
+                    Array.from(virtualFileStore.entries()).map(([k, v]) => [k, JSON.parse(v)])
+                )
+            };
+            const manifestName = `wms_files_manifest_${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+            triggerJsonDownload(manifestName, JSON.stringify(bundle, null, 2));
+            showToast(`Exported ${virtualFileStore.size} timestamped files`);
+        }
+
+        function triggerJsonDownload(filename, contentStr) {
+            const blob = new Blob([contentStr], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function escapeHtml(str) {
+            return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+
+        // 11. CREATE NEW ACTIVITY MODAL HANDLERS
+        function openCreateModal(prefillDateISO = null) {
+            const modal = document.getElementById('createModalBackdrop');
+            document.getElementById('formErrorMsg').classList.add('hidden');
+            document.getElementById('formDate').value = prefillDateISO || formatDateISO(state.currentDate);
+            if (state.selectedDock !== 'ALL') {
+                document.getElementById('formDock').value = state.selectedDock;
+            }
+            updateModalFilenamePreview();
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            document.getElementById('formTitle').focus();
+        }
+
+        function updateModalFilenamePreview() {
+            const previewEl = document.getElementById('modalFilenamePreview');
+            if (previewEl) {
+                previewEl.textContent = `message-${Date.now()}.json`;
+            }
+        }
+
+        function closeCreateModal() {
+            const modal = document.getElementById('createModalBackdrop');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            document.getElementById('createActivityForm').reset();
+        }
+
+        async function handleCreateActivity(event) {
+            event.preventDefault();
+            const title = document.getElementById('formTitle').value.trim();
+            const type = canonicalizeEventType(document.getElementById('formType').value);
+            const dock = document.getElementById('formDock').value;
+            const date = document.getElementById('formDate').value;
+            const startTime = document.getElementById('formStartTime').value;
+            const endTime = document.getElementById('formEndTime').value;
+            const carrier = document.getElementById('formCarrier').value.trim() || 'Assigned Shift Crew';
+            const pallets = parseInt(document.getElementById('formPallets').value, 10) || 0;
+            const notes = document.getElementById('formNotes').value.trim();
+            const prefixMap = { 'Inward': 'INW', 'Outward': 'OUT', 'Asset Out': 'AST', 'Photos': 'PHT', 'Skip': 'SKP' };
+            const randomNum = Math.floor(1000000000000 + Math.random() * 900000000000);
+            const periodMeridiem = parseInt(startTime.split(':')[0], 10) >= 12 ? 'P.M' : 'A.M';
+            const waTimestamp = `${date}T${startTime}:00.00${periodMeridiem}`;
+
+            const createdDoc = await CloudDriveAPI.writeActivityFile({
+                numericId: String(randomNum),
+                refId: `${prefixMap[type]}-${String(randomNum).slice(-4)}`,
+                title,
+                type,
+                dock,
+                date,
+                startTime,
+                endTime,
+                timestamp: waTimestamp,
+                sender: carrier,
+                carrier,
+                pallets,
+                stoneCount: String(pallets),
+                message: `${type.toUpperCase()} \r\n${title}${notes ? '\r\n' + notes : ''}`,
+                status: 'Scheduled',
+                notes
+            });
+
+            // Ensure the newly created stream type is visible
+            state.selectedTypes.add(type);
+            state.currentDate = parseISODate(date);
+
+            closeCreateModal();
+            renderAll();
+            showToast(`Uploaded ${createdDoc.fileName} to Cloud Drive`);
+        }
+
+        // 12. TOAST HELPER
+        let toastTimer = null;
+        function showToast(msg) {
+            const toast = document.getElementById('toastNotification');
+            document.getElementById('toastMessage').textContent = msg;
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 2800);
+        }
+
+        // 13. MASTER RENDER ORCHESTRATOR
+        function renderAll() {
+            state.selectedDock = document.getElementById('dockFilter').value;
+            state.attrFilters = {
+                status: document.getElementById('attrStatusFilter').value,
+                carrier: document.getElementById('attrCarrierFilter').value.trim(),
+                minPallets: parseInt(document.getElementById('attrMinPalletsFilter').value, 10) || 0,
+                customQuery: document.getElementById('attrCustomQuery').value.trim()
+            };
+
+            // Update JSON Attribute Filter summary pill & badge
+            const activeAttrParts = [];
+            if (state.attrFilters.status !== 'ALL') activeAttrParts.push(`status=${state.attrFilters.status}`);
+            if (state.attrFilters.carrier) activeAttrParts.push(`carrier~"${state.attrFilters.carrier}"`);
+            if (state.attrFilters.minPallets > 0) activeAttrParts.push(`pallets>=${state.attrFilters.minPallets}`);
+            if (state.attrFilters.customQuery) activeAttrParts.push(state.attrFilters.customQuery);
+
+            const attrBadge = document.getElementById('jsonAttrActiveBadge');
+            const attrPill = document.getElementById('attrFilterSummaryPill');
+            if (activeAttrParts.length > 0) {
+                attrBadge.classList.remove('hidden');
+                attrPill.classList.remove('hidden');
+                document.getElementById('attrFilterSummaryText').textContent = `JSON: ${activeAttrParts.join(' & ')}`;
+            } else {
+                attrBadge.classList.add('hidden');
+                attrPill.classList.add('hidden');
+            }
+
+            // Update Cloud Drive status pill & active date filter indicator
+            const bounds = getActiveCloudDateFilterBounds();
+            const filteredFilesCount = CloudDriveAPI.listActivities().filter(matchesJsonAttributeFilters).length;
+            document.getElementById('backendFileCountBadge').textContent = filteredFilesCount;
+
+            const providerLabels = { demo: 'Drive Sandbox', gdrive: 'Google Drive', onedrive: 'OneDrive' };
+            document.getElementById('driveProviderLabel').textContent = providerLabels[state.driveConfig.provider] || 'Cloud Drive';
+            document.getElementById('driveProviderDot').className = state.driveConfig.provider === 'demo'
+                ? 'w-2 h-2 rounded-full bg-amber-400'
+                : 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+            document.getElementById('driveQueryText').textContent = `Drive Filter: ${bounds.label}`;
+
+            updateHeaderControls();
+            renderSidebarFilters();
+
+            const periodEvents = getFilteredActivities(true);
+            updateKPIs(periodEvents);
+
+            if (state.view === 'day') {
+                renderDayView(periodEvents);
+            } else if (state.view === 'week') {
+                renderWeekView(periodEvents);
+            } else {
+                renderMonthView(periodEvents);
+            }
+
+            lucide.createIcons();
+        }
+
+        // Attach live date change listener for timestamp filename preview in modal
+        document.getElementById('formDate')?.addEventListener('input', updateModalFilenamePreview);
+
+        // Initialize on Window Load
+        window.addEventListener('DOMContentLoaded', () => {
+            renderAll();
+            // If opened via a shared mobile URL with a valid cached token, sync immediately;
+            // otherwise prompt user to tap Sign In when a live cloud provider is configured via URL.
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('provider') && params.get('provider') !== 'demo') {
+                const hasValidToken = state.driveConfig.accessToken && (!state.driveConfig.tokenExpiresAt || Date.now() < state.driveConfig.tokenExpiresAt);
+                if (hasValidToken) {
+                    syncFromCloudDrive(true);
+                } else {
+                    openDriveConnectModal();
+                    showToast('Shared Drive folder detected — tap Sign In to load files');
+                }
+            }
+        });
+    </script>
+</body>
+</html>
