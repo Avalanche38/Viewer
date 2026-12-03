@@ -814,6 +814,80 @@
         // =========================================================================
         const virtualFileStore = new Map();
         const cloudFileIdMap = new Map();
+        const cloudPhotoMap = new Map(); // Maps filename -> { id, blobUrl, driveViewUrl }
+        let cachedSubfolderIds = { rootFolderId: '', dataFolderId: '', photosFolderId: '' };
+
+        /**
+         * Resolves `data` and `photos` subfolder IDs inside the configured Google Drive folder
+         * (`My Drive > WMS-Activities > data` and `My Drive > WMS-Activities > photos`).
+         * Falls back to searching inside the root folder if subfolders are not present.
+         */
+        async function resolveGoogleDriveSubfolders(rootFolderId, accessToken) {
+            if (!rootFolderId) {
+                return { dataParentId: '', photosParentId: '' };
+            }
+            if (cachedSubfolderIds.rootFolderId === rootFolderId && (cachedSubfolderIds.dataFolderId || cachedSubfolderIds.photosFolderId)) {
+                return {
+                    dataParentId: cachedSubfolderIds.dataFolderId || rootFolderId,
+                    photosParentId: cachedSubfolderIds.photosFolderId || rootFolderId
+                };
+            }
+
+            const folderQuery = encodeURIComponent(
+                `'${rootFolderId}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false and (name='data' or name='photos')`
+            );
+            const res = await fetch(
+                `https://www.googleapis.com/drive/v3/files?q=${folderQuery}&fields=files(id,name)&pageSize=20`,
+                { headers: { Authorization: `Bearer ${accessToken}` } }
+            );
+
+            let dataFolderId = '';
+            let photosFolderId = '';
+            if (res.ok) {
+                const { files = [] } = await res.json();
+                for (const folder of files) {
+                    if (folder.name === 'data') dataFolderId = folder.id;
+                    if (folder.name === 'photos') photosFolderId = folder.id;
+                }
+            }
+
+            cachedSubfolderIds = { rootFolderId, dataFolderId, photosFolderId };
+            return {
+                dataParentId: dataFolderId || rootFolderId,
+                photosParentId: photosFolderId || rootFolderId
+            };
+        }
+
+        /**
+         * Fetches an authenticated image blob from Google Drive's `photos` folder and caches an object URL
+         * so <img> tags can render private Google Drive photos cleanly inside the drawer.
+         */
+        async function loadDrivePhotoBlobUrl(photoRef) {
+            if (!photoRef) return null;
+            if (/^(https?:\/\/|blob:|data:)/i.test(photoRef)) {
+                const driveIdMatch = photoRef.match(/[?&]id=([a-zA-Z0-9_-]+)/) || photoRef.match(/\/d\/([a-zA-Z0-9_-]+)/);
+                if (!driveIdMatch || !state.driveConfig.accessToken) {
+                    return photoRef;
+                }
+                photoRef = driveIdMatch[1];
+            }
+
+            const cleanName = String(photoRef).split('/').pop().split('?')[0];
+            const cachedEntry = cloudPhotoMap.get(cleanName) || cloudPhotoMap.get(photoRef);
+            if (cachedEntry?.blobUrl) return cachedEntry.blobUrl;
+
+            const fileId = cachedEntry?.id || (/^[a-zA-Z0-9_-]{15,}$/.test(photoRef) ? photoRef : null);
+            if (!fileId || !state.driveConfig.accessToken) return null;
+
+            const res = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`, {
+                headers: { Authorization: `Bearer ${state.driveConfig.accessToken}` }
+            });
+            if (!res.ok) return null;
+            const blob = await res.blob();
+            const blobUrl = URL.createObjectURL(blob);
+            cloudPhotoMap.set(cleanName, { id: fileId, blobUrl, driveViewUrl: cachedEntry?.driveViewUrl || `https://drive.google.com/file/d/${fileId}/view` });
+            return blobUrl;
+        }
 
         /**
          * Extracts numeric ID from `msg_1792478703346` or `1792478703346`
@@ -929,8 +1003,7 @@
          * Because filenames are `message-<messageId>.json` rather than timestamp prefixes, date filtering
          * is evaluated against the parsed `timestamp` attribute inside each JSON file while Drive queries
          * `message-` + `.json` + `properties` + `fullText`.
-         */
-        function buildCloudDateFilterQuery(provider, bounds) {
+        function buildCloudDateFilterQuery(provider, bounds, overrideFolderId = null) {
             if (provider === 'gdrive') {
                 const clauses = [
                     `mimeType='application/json'`,
@@ -938,8 +1011,9 @@
                     `name contains 'message-'`,
                     `name contains '.json'`
                 ];
-                if (state.driveConfig.folderId) {
-                    clauses.unshift(`'${state.driveConfig.folderId}' in parents`);
+                const targetParentId = overrideFolderId !== null ? overrideFolderId : state.driveConfig.folderId;
+                if (targetParentId) {
+                    clauses.unshift(`'${targetParentId}' in parents`);
                 }
 
                 if (state.attrFilters.status && state.attrFilters.status !== 'ALL') {
@@ -1077,7 +1151,8 @@
                     showToast(`Querying ${provider === 'gdrive' ? 'Google Drive' : 'OneDrive'} for message-*.json...`);
 
                     if (provider === 'gdrive') {
-                        const q = encodeURIComponent(buildCloudDateFilterQuery('gdrive', bounds));
+                        const { dataParentId, photosParentId } = await resolveGoogleDriveSubfolders(folderId, accessToken);
+                        const q = encodeURIComponent(buildCloudDateFilterQuery('gdrive', bounds, dataParentId));
                         const listRes = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&pageSize=200`, {
                             headers: { Authorization: `Bearer ${accessToken}` }
                         });
@@ -1086,6 +1161,7 @@
 
                         virtualFileStore.clear();
                         cloudFileIdMap.clear();
+                        cloudPhotoMap.clear();
 
                         await Promise.all(files.map(async f => {
                             const fileRes = await fetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`, {
@@ -1097,7 +1173,29 @@
                                 cloudFileIdMap.set(f.name, f.id);
                             }
                         }));
-                        if (notify) showToast(`Pulled ${files.length} message JSON files from Google Drive`);
+
+                        // Index image files inside `WMS-Activities/photos` so activity photos resolve immediately
+                        if (photosParentId) {
+                            const photoQ = encodeURIComponent(
+                                `'${photosParentId}' in parents and mimeType contains 'image/' and trashed=false`
+                            );
+                            const photoRes = await fetch(
+                                `https://www.googleapis.com/drive/v3/files?q=${photoQ}&fields=files(id,name,webViewLink)&pageSize=200`,
+                                { headers: { Authorization: `Bearer ${accessToken}` } }
+                            );
+                            if (photoRes.ok) {
+                                const { files: photoFiles = [] } = await photoRes.json();
+                                for (const pf of photoFiles) {
+                                    cloudPhotoMap.set(pf.name, {
+                                        id: pf.id,
+                                        blobUrl: null,
+                                        driveViewUrl: pf.webViewLink || `https://drive.google.com/file/d/${pf.id}/view`
+                                    });
+                                }
+                            }
+                        }
+
+                        if (notify) showToast(`Pulled ${files.length} JSON files from data/ (${cloudPhotoMap.size} photos indexed)`);
                     } else if (provider === 'onedrive') {
                         const baseFolder = folderId
                             ? `https://graph.microsoft.com/v1.0/me/drive/items/${folderId}/children`
@@ -1187,6 +1285,7 @@
 
                 const { provider, accessToken, folderId } = state.driveConfig;
                 if (provider === 'gdrive' && accessToken) {
+                    const { dataParentId } = await resolveGoogleDriveSubfolders(folderId, accessToken);
                     const driveProperties = {
                         status: String(fileDocument.status || 'Scheduled'),
                         dock: String(fileDocument.dock || ''),
@@ -1198,7 +1297,7 @@
                         name: filename,
                         mimeType: 'application/json',
                         properties: driveProperties,
-                        ...(folderId ? { parents: [folderId] } : {})
+                        ...(dataParentId ? { parents: [dataParentId] } : {})
                     };
                     const form = new FormData();
                     form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
@@ -2170,6 +2269,36 @@
                     </div>
                 </div>
 
+                <!-- Attached Photos Gallery (from WMS-Activities/photos) -->
+                <div id="drawerPhotosSection" class="p-4 rounded-xl border border-slate-200 bg-white space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                            <i data-lucide="image" class="w-3.5 h-3.5 text-purple-600"></i>
+                            Attached Photos (<span id="drawerPhotoCount">${Array.isArray(ev.photos) ? ev.photos.length : 0}</span>)
+                        </span>
+                        <span class="font-mono text-[10px] text-slate-400">/WMS-Activities/photos/</span>
+                    </div>
+                    <div id="drawerPhotosGrid" class="grid grid-cols-2 gap-2.5">
+                        ${Array.isArray(ev.photos) && ev.photos.length > 0
+                            ? ev.photos.map((photoRef, idx) => {
+                                const label = String(photoRef).split('/').pop() || `photo_${idx + 1}`;
+                                return `
+                                    <div data-photo-ref="${escapeHtml(String(photoRef))}" class="rounded-xl border border-slate-200 bg-slate-50 overflow-hidden flex flex-col">
+                                        <div class="aspect-video bg-slate-900/5 flex items-center justify-center relative overflow-hidden photo-slot">
+                                            <span class="text-[11px] font-mono text-slate-400">Loading photo...</span>
+                                        </div>
+                                        <div class="px-2.5 py-1.5 flex items-center justify-between gap-1 bg-white border-t border-slate-100">
+                                            <span class="font-mono text-[10px] text-slate-600 truncate" title="${escapeHtml(String(photoRef))}">${escapeHtml(label)}</span>
+                                            <a href="#" target="_blank" rel="noopener noreferrer" class="photo-open-link text-[10px] font-semibold text-blue-600 hover:underline shrink-0 hidden">Open</a>
+                                        </div>
+                                    </div>
+                                `;
+                            }).join('')
+                            : `<p class="col-span-2 text-xs text-slate-400 py-2">No photos attached in JSON <code class="font-mono">photos</code> array.</p>`
+                        }
+                    </div>
+                </div>
+
                 <!-- Raw Backend File Preview -->
                 <div class="rounded-xl border border-slate-800 bg-slate-950 overflow-hidden">
                     <div class="px-3.5 py-2 bg-slate-900 border-b border-slate-800 flex items-center justify-between">
@@ -2188,6 +2317,31 @@
             document.getElementById('detailDrawerBackdrop').classList.remove('hidden');
             document.getElementById('detailDrawer').classList.remove('translate-x-full');
             lucide.createIcons();
+            hydrateDrawerPhotos(ev.photos);
+        }
+
+        async function hydrateDrawerPhotos(photos) {
+            if (!Array.isArray(photos) || photos.length === 0) return;
+            const cards = document.querySelectorAll('#drawerPhotosGrid [data-photo-ref]');
+            for (const card of cards) {
+                const ref = card.getAttribute('data-photo-ref');
+                const slot = card.querySelector('.photo-slot');
+                const openLink = card.querySelector('.photo-open-link');
+                const cleanName = String(ref).split('/').pop().split('?')[0];
+                const metaEntry = cloudPhotoMap.get(cleanName) || cloudPhotoMap.get(ref);
+
+                if (metaEntry?.driveViewUrl && openLink) {
+                    openLink.href = metaEntry.driveViewUrl;
+                    openLink.classList.remove('hidden');
+                }
+
+                const imgSrc = await loadDrivePhotoBlobUrl(ref);
+                if (imgSrc && slot) {
+                    slot.innerHTML = `<img src="${imgSrc}" alt="${escapeHtml(cleanName)}" class="w-full h-full object-cover cursor-pointer hover:scale-105 transition" onclick="window.open('${imgSrc}', '_blank')">`;
+                } else if (slot) {
+                    slot.innerHTML = `<div class="p-2 text-center"><span class="block text-[10px] font-mono text-slate-500 truncate">${escapeHtml(cleanName)}</span><span class="block text-[10px] text-amber-600 mt-0.5">Sign in to Drive to preview</span></div>`;
+                }
+            }
         }
 
         function closeDetailDrawer() {
